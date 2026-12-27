@@ -24,11 +24,16 @@ var campaignModuleFiles = []string{
 	"postfx.txt", "presentations.txt", "quests.txt", "quick_strings.txt", "scene_props.txt", "scenes.txt",
 	"scripts.txt", "simple_triggers.txt", "skills.txt", "skins.txt", "sounds.txt", "strings.txt",
 	"tableau_materials.txt", "triggers.txt", "troops.txt", "variables.txt", "module.ini", "module_config.ini",
-	"lua/main.lua", "lua/coop/config_generated.lua", "lua/coop/battle_ipc.lua",
+	"lua/main.lua", "lua/coop/battle_ipc.lua", "lua/coop/text.lua",
+}
+
+// Optional split Lua submodules introduced in the AIDD refactor; verified whenever present in build-manifest.json.
+var splitLuaModuleFiles = []string{
+	"lua/coop/config_generated.lua",
 	"lua/coop/ipc_db.lua", "lua/coop/ipc_campaign.lua", "lua/coop/ipc_battle.lua",
 	"lua/coop/ipc_social.lua", "lua/coop/ipc_control.lua",
 	"lua/coop/bridge.lua", "lua/coop/chess.lua",
-	"lua/coop/text.lua", "lua/coop/text_parse.lua",
+	"lua/coop/text_parse.lua",
 }
 
 func requireRegularFile(path string) error {

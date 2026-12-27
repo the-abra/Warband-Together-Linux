@@ -136,15 +136,20 @@ func campaignCompatibility(dir string) string {
 	if json.Unmarshal(data, &manifest) != nil || fmt.Sprintf("v%d", manifest.Protocol) != versionTag {
 		return ""
 	}
-	for _, name := range campaignModuleFiles {
+	active := append([]string(nil), campaignModuleFiles...)
+	for _, name := range splitLuaModuleFiles {
+		if _, ok := manifest.Files[name]; ok {
+			active = append(active, name)
+		}
+	}
+	for _, name := range active {
 		if want := manifest.Files[name]; want == "" || fileSHA256(filepath.Join(dir, filepath.FromSlash(name))) != want {
 			return ""
 		}
 	}
-	names := append([]string(nil), campaignModuleFiles...)
-	sort.Strings(names)
+	sort.Strings(active)
 	var canonical strings.Builder
-	for _, name := range names {
+	for _, name := range active {
 		fmt.Fprintf(&canonical, "%s\n%s\n", name, manifest.Files[name])
 	}
 	identity := sha([]byte(canonical.String()))
