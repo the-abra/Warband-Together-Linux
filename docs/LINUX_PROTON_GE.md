@@ -24,11 +24,27 @@ Derlenmiş modül klasörünü kurmak için:
 
 Betik, `Modules/Native/map.txt` eksikse yasal yerel kopyanızı `Modules/CoopCampaign/map.txt` konumuna taşır.
 
-## 2. Proton GE ile Başlatma
+## 2. Proton GE / 9.0 ile Başlatma
 
 ```bash
-./tools/linux/launch-proton.sh
+make start
 ```
+
+### Steam Üzerinden Başlatma (`steam://rungameid/48700`)
+
+Oyunun **doğrudan Steam istemcisi üzerinden** (Steam Overlay, oyun süresi ve Steam Play ile) açılmasını istiyorsan:
+
+1. Steam'de **Mount & Blade: Warband → Özellikler → Başlatma Seçenekleri** alanına şu satırı bir kez yapıştır:
+   ```text
+   /home/abra/Desktop/Warband-Together/tools/linux/steam-launch-wrapper.sh %command%
+   ```
+   *(Kendi yolunu görmek için: `make steam-option`)*
+2. Steam'de **Uyumluluk → Proton 9.0 (Beta)** seç (WSE2 `1.1.5.8` uyumu için).
+3. Başlatıcıyı Steam CLI modunda aç:
+   ```bash
+   make start-steam
+   ```
+   *(Artık **Oyunu Aç** butonuna bastığında launcher argümanları `steam-launch-request.txt` üzerinden Linux Steam CLI'a aktarır ve Steam `steam://rungameid/48700` ile WSE2'yi açar.)*
 
 Bu betik otomatik olarak:
 - `STEAM_COMPAT_CLIENT_INSTALL_PATH` ve `STEAM_COMPAT_DATA_PATH` (`compatdata/48700`) değişkenlerini ayarlar.

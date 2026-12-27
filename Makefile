@@ -1,10 +1,16 @@
-.PHONY: help start setup hooks config check test lint build build-win docker-up docker-down clean
+.PHONY: help start start-steam steam-option setup hooks config check test lint build build-win docker-up docker-down clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
 
-start: ## Launch Warband-Together via Proton GE
+start: ## Launch Warband-Together via Proton 9.0 / GE
 	./start-coop.sh
+
+start-steam: ## Launch Warband-Together with Steam CLI game launching (--steam)
+	./start-coop.sh --steam
+
+steam-option: ## Print the Steam Launch Option line for Warband (AppID 48700)
+	@echo "$(CURDIR)/tools/linux/steam-launch-wrapper.sh %command%"
 
 setup: ## Verify/setup CoopCampaign for Linux Proton GE (dry-run)
 	./start-coop.sh --setup --dry-run
