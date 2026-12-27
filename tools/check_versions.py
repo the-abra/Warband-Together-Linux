@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify VERSION.json matches all protocol, build, and save version constants."""
+"""Verify config/version.json matches all protocol, build, and save version constants."""
 from __future__ import annotations
 
 import json
@@ -19,9 +19,9 @@ def extract_single(path: Path, pattern: str, label: str) -> str:
 
 
 def main() -> int:
-    version_file = ROOT / "VERSION.json"
+    version_file = ROOT / "config/version.json"
     if not version_file.is_file():
-        print("FAIL: VERSION.json is missing", file=sys.stderr)
+        print("FAIL: config/version.json is missing", file=sys.stderr)
         return 1
 
     meta = json.loads(version_file.read_text(encoding="utf-8"))
@@ -33,7 +33,7 @@ def main() -> int:
     errors: list[str] = []
 
     if not re.fullmatch(rf"{re.escape(expected_prefix)}(?:\.\d+)?(?:-(?:rc|beta|alpha)\d+)?", build):
-        errors.append(f"VERSION.json build '{build}' must start with '{expected_prefix}' (e.g. v62, v62.1, v62-rc1)")
+        errors.append(f"config/version.json build '{build}' must start with '{expected_prefix}' (e.g. v62, v62.1, v62-rc1)")
 
     checks = [
         (
@@ -94,7 +94,7 @@ def main() -> int:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    print(f"OK: VERSION.json consistent (protocol={protocol}, build={build}, save_version={save_version})")
+    print(f"OK: config/version.json consistent (protocol={protocol}, build={build}, save_version={save_version})")
     return 0
 
 

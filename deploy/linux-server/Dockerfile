@@ -35,7 +35,7 @@ RUN dpkg --add-architecture i386 \
 
 WORKDIR /opt/warband-together
 COPY --from=builder /out/coop-server /usr/local/bin/coop-server
-COPY VERSION.json /opt/warband-together/VERSION.json
+COPY config/version.json /opt/warband-together/config/version.json
 COPY module_files/ /opt/warband-together/module_files/
 COPY deploy/linux-server/entrypoint.sh /opt/warband-together/entrypoint.sh
 COPY deploy/linux-server/backup.sh /opt/warband-together/backup.sh

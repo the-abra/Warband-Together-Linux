@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Warband-Together Headless Linux Server Entrypoint
-# - Downloads official WSE2 release on first boot and verifies SHA-256 against VERSION.json
+# - Downloads official WSE2 release on first boot and verifies SHA-256 against config/version.json
 # - Mounts user-provided Native map.txt from /data/native/map.txt
 # - Starts Xvfb + Wine WSE2 campaign server + scene server pool + Go headless controller
 # - On SIGTERM/SIGINT, writes 'save' to coop_cmd.txt for graceful shutdown
@@ -48,10 +48,10 @@ if [[ ! -f "$SERVER_ROOT/mb_warband_wse2_dedicated_campaign_x64.exe" ]]; then
   unzip -qo "$archive" -d "$SERVER_ROOT"
 fi
 
-# 3. Verify WSE2 SHA-256 digests from VERSION.json
+# 3. Verify WSE2 SHA-256 digests from config/version.json
 if command -v sha256sum >/dev/null 2>&1; then
-  expected_server="$(sed -n 's/.*"server_sha256": "\([a-f0-9]*\)".*/\1/p' /opt/warband-together/VERSION.json | head -n 1)"
-  expected_battle="$(sed -n 's/.*"battle_sha256": "\([a-f0-9]*\)".*/\1/p' /opt/warband-together/VERSION.json | head -n 1)"
+  expected_server="$(sed -n 's/.*"server_sha256": "\([a-f0-9]*\)".*/\1/p' /opt/warband-together/config/version.json | head -n 1)"
+  expected_battle="$(sed -n 's/.*"battle_sha256": "\([a-f0-9]*\)".*/\1/p' /opt/warband-together/config/version.json | head -n 1)"
   if [[ -n "$expected_server" && -f "$SERVER_ROOT/mb_warband_wse2_dedicated_campaign_x64.exe" ]]; then
     verify_sha256 "$SERVER_ROOT/mb_warband_wse2_dedicated_campaign_x64.exe" "$expected_server"
   fi

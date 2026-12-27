@@ -60,19 +60,19 @@ def render_lua_config(ipc: dict) -> str:
 
 
 def verify_wse2_vs_version() -> list[str]:
-    version = json.loads((ROOT / "VERSION.json").read_text(encoding="utf-8"))
+    version = json.loads((ROOT / "config/version.json").read_text(encoding="utf-8"))
     builds = json.loads((CONFIG_DIR / "wse2_builds.json").read_text(encoding="utf-8"))
     errors: list[str] = []
     if builds.get("defaultBuild") != version.get("default_wse2"):
-        errors.append("wse2_builds.json defaultBuild differs from VERSION.json default_wse2")
+        errors.append("wse2_builds.json defaultBuild differs from config/version.json default_wse2")
     for ver, hashes in version.get("wse2_releases", {}).items():
         cfg = builds.get("builds", {}).get(ver)
         if not cfg:
-            errors.append(f"wse2_builds.json missing build '{ver}' from VERSION.json")
+            errors.append(f"wse2_builds.json missing build '{ver}' from config/version.json")
             continue
         for key, expected in hashes.items():
             if cfg.get(key) != expected:
-                errors.append(f"wse2_builds.json [{ver}].{key} differs from VERSION.json")
+                errors.append(f"wse2_builds.json [{ver}].{key} differs from config/version.json")
     return errors
 
 
@@ -103,7 +103,7 @@ def main() -> int:
         return 0
 
     if errors:
-        print("FAIL: VERSION.json / config/wse2_builds.json mismatch:", file=sys.stderr)
+        print("FAIL: config/version.json / config/wse2_builds.json mismatch:", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1

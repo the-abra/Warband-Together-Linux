@@ -6,7 +6,7 @@ Bu rehber, 7/24 açık kalan bir Linux VPS veya sanal makinede Warband-Together 
 
 1. **Dosya sistemi:** `/data/saves` (SQLite WAL `coop_battle_ipc.db` dahil) mutlaka yerel **ext4 / xfs / btrfs** üzerinde olmalıdır (NFS/SMB üzerinde çalışmaz).
 2. **Kaynaklar:** Kampanya + 6 sahne sunucusu için en az **2 vCPU / 3–4 GiB RAM** önerilir (`12` slot için `4+ vCPU / 6+ GiB RAM`).
-3. **Telifli `map.txt`:** Kendi yasal Warband kurulumunuzdaki `Modules/Native/map.txt` dosyasını `./native/map.txt` konumuna kopyalayın. WSE2 ikilileri ilk açılışta resmi GitHub release'inden indirilip `VERSION.json` SHA-256 değerleriyle doğrulanır.
+3. **Telifli `map.txt`:** Kendi yasal Warband kurulumunuzdaki `Modules/Native/map.txt` dosyasını `./native/map.txt` konumuna kopyalayın. WSE2 ikilileri ilk açılışta resmi GitHub release'inden indirilip `config/version.json` SHA-256 değerleriyle doğrulanır.
 
 ## Kurulum (Docker Compose)
 

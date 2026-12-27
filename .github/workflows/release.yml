@@ -34,14 +34,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Verify VERSION.json matches tag
+      - name: Verify config/version.json matches tag
         env:
           TAG: ${{ github.ref_name }}
         run: |
           python3 -B tools/check_versions.py
-          BUILD="$(python3 -c 'import json; print(json.load(open("VERSION.json"))["build"])')"
+          BUILD="$(python3 -c 'import json; print(json.load(open("config/version.json"))["build"])')"
           if [[ "$TAG" != "$BUILD" ]]; then
-            echo "FAIL: Git tag '$TAG' does not match VERSION.json build '$BUILD'" >&2
+            echo "FAIL: Git tag '$TAG' does not match config/version.json build '$BUILD'" >&2
             exit 1
           fi
 
@@ -98,13 +98,13 @@ jobs:
                       zf.writestr(rel, data)
                       manifest_files[rel] = hashlib.sha256(data).hexdigest()
 
-              for extra in ("VERSION.json", "LICENSE", "THIRD_PARTY_LICENSES.md", "README.md"):
+              for extra in ("config/version.json", "LICENSE", "docs/THIRD_PARTY_LICENSES.md", "README.md"):
                   p = root / extra
                   data = p.read_bytes()
                   zf.writestr(extra, data)
                   manifest_files[extra] = hashlib.sha256(data).hexdigest()
 
-              meta = json.loads((root / "VERSION.json").read_text(encoding="utf-8"))
+              meta = json.loads((root / "config/version.json").read_text(encoding="utf-8"))
               manifest = {"tag": tag, "protocol": meta["protocol"], "save_version": meta["save_version"], "files": manifest_files}
               zf.writestr("release-manifest.json", json.dumps(manifest, indent=2) + "\n")
 

@@ -12,7 +12,7 @@ Enable repository Git hooks once after cloning:
 
 This configures `core.hooksPath=.githooks` to run:
 - `commit-msg`: validates Conventional Commits via `tools/check_commits.py`
-- `pre-commit`: validates branch name, hygiene/secrets/Lua sandbox rules, `VERSION.json` SSOT, `gofmt`, Lua syntax, and shell syntax (`bash -n` + `shellcheck`)
+- `pre-commit`: validates branch name, hygiene/secrets/Lua sandbox rules, `config/version.json` SSOT, `gofmt`, Lua syntax, and shell syntax (`bash -n` + `shellcheck`)
 - `pre-push`: blocks accidental direct pushes to `main` and runs fast Go + Python tests
 
 ## 2. Commit Message Format (Conventional Commits)
@@ -24,7 +24,7 @@ This configures `core.hooksPath=.githooks` to run:
 - **Types:** `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`, `chore`, `revert`
 - **Scopes:** `module`, `coop`, `lua`, `ipc`, `launcher`, `tunnel`, `ui`, `fonts`, `i18n`, `tools`, `linux`, `proton`, `docker`, `server`, `ci`, `release`, `docs`, `deps`, `version`
 - **Rules:** lowercase start, imperative mood, no trailing period, header ≤ 72 chars.
-- **Breaking protocol/save changes:** add `!` (`feat(tunnel)!: ...`) and a `BREAKING CHANGE:` footer, and update `VERSION.json`.
+- **Breaking protocol/save changes:** add `!` (`feat(tunnel)!: ...`) and a `BREAKING CHANGE:` footer, and update `config/version.json`.
 
 ## 3. Branch Naming
 

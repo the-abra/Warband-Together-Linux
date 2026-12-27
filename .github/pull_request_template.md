@@ -13,7 +13,7 @@
 
 - [ ] PR title and all commits follow **Conventional Commits** (`type(scope): subject`).
 - [ ] Branch name follows repository rules (`feat/*`, `fix/*`, `ci/*`, `docs/*`, `release/v*`, etc.).
-- [ ] `python3 tools/check_versions.py` passes (`VERSION.json` matches all constants).
+- [ ] `python3 tools/check_versions.py` passes (`config/version.json` matches all constants).
 - [ ] `python3 tools/generate_config.py --check` passes (`config/*.json` in sync with Go and Lua).
 - [ ] `python3 tools/check_file_limits.py` passes (total raw lines ≤ 400 hard, ≤ 250 soft target; Phase B ratchet not increased).
 - [ ] `python3 tools/check_repo_hygiene.py` passes (no binaries, `map.txt`, `.sav`, `.db`, secrets, or forbidden Lua calls).

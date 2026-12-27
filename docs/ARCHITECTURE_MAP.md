@@ -7,8 +7,8 @@ Use this index to locate modules without scanning the whole repository.
 | Path | Purpose |
 |---|---|
 | `AGENTS.md` | Mandatory engineering rules, 250/400 line limits, naming, and verification gates |
-| `VERSION.json` | Single source of truth for `protocol`, `build`, `save_version`, and WSE2 SHA-256 digests |
-| `config/` | Shared JSON configs (`network.json`, `ipc_commands.json`, `wse2_builds.json`, `rules_defaults.json`, `legacy_limits_phase_b.json`) |
+| `start-coop.sh` & `Makefile` | Single Linux/Proton GE entry point and common dev/CI/Docker targets |
+| `config/` | Shared JSON configs (`version.json`, `network.json`, `ipc_commands.json`, `wse2_builds.json`, `rules_defaults.json`, `legacy_limits_phase_b.json`) |
 | `golauncher/` | Pure-Go launcher, Steam SDR tunnel, runtime WSE2 patcher, font merger, and `--headless` server controller |
 | `module_files/` | Runtime assets copied into `Modules/CoopCampaign/` (`lua/`, `languages/`, `server/`, `Resource/`, `Sounds/`) |
 | `module_system/` | Warband Python 2.7 Module System + `module_coop_*.py` (Phase B refactor target) |
@@ -44,7 +44,7 @@ Use this index to locate modules without scanning the whole repository.
 
 - `generate_config.py`: Syncs `config/*.json` → `golauncher/config/` & `module_files/lua/coop/config_generated.lua`
 - `check_file_limits.py`: Enforces soft `250` / hard `400` total line limits + Phase B ratchet
-- `check_versions.py`: Verifies `VERSION.json` parity across Go, Python, and `module.ini`
+- `check_versions.py`: Verifies `config/version.json` parity across Go, Python, and `module.ini`
 - `check_commits.py`: Enforces Conventional Commits and branch naming
 - `check_repo_hygiene.py`: Blocks secrets, binaries, `map.txt`, forbidden Lua calls, and locale drift
 - `validate_release.py` & `release_manifest.py`: Cross-platform module build & release manifest verification

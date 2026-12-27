@@ -2,7 +2,7 @@
 * @OmerF-CS
 
 # Protocol, savegame layout, and version SSOT require careful review
-/VERSION.json @OmerF-CS
+/config/version.json @OmerF-CS
 /module_system/module_coop_constants.py @OmerF-CS
 /module_system/variables.txt @OmerF-CS
 /docs/PROTOCOL.md @OmerF-CS

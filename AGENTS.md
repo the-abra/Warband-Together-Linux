@@ -45,7 +45,7 @@ Do **not** hardcode shared magic numbers (ports, pool sizes, timeouts, IPC comma
 - Edit `config/network.json`, `config/ipc_commands.json`, `config/wse2_builds.json`, or `config/rules_defaults.json`.
 - Run `python3 tools/generate_config.py` to regenerate `module_files/lua/coop/config_generated.lua` and sync `golauncher/config/*.json` (embedded via `//go:embed`).
 - CI verifies zero drift with `python3 -B tools/generate_config.py --check`.
-- Protocol / build / save versions live in `VERSION.json` (checked by `tools/check_versions.py`).
+- Protocol / build / save versions live in `config/version.json` (checked by `tools/check_versions.py`).
 
 ## 5. Mandatory Verification Before Finishing
 
