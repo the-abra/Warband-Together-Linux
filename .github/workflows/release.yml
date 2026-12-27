@@ -1,0 +1,142 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: golauncher/go.mod
+          cache-dependency-path: golauncher/go.mod
+
+      - name: Set up Python 3
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify VERSION.json matches tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 -B tools/check_versions.py
+          BUILD="$(python3 -c 'import json; print(json.load(open("VERSION.json"))["build"])')"
+          if [[ "$TAG" != "$BUILD" ]]; then
+            echo "FAIL: Git tag '$TAG' does not match VERSION.json build '$BUILD'" >&2
+            exit 1
+          fi
+
+      - name: Build Windows and Linux launchers (public, no cheat menu)
+        run: |
+          mkdir -p dist
+          (cd golauncher && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-H=windowsgui" -o ../dist/CoopCampaignLauncher.exe .)
+          (cd golauncher && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ../dist/CoopCampaignLauncher-linux-amd64 .)
+
+      - name: Run Go and Python verification
+        run: |
+          (cd golauncher && go test -vet=off -count=1 ./...)
+          python3 -B tools/check_repo_hygiene.py
+          python3 -B tools/test_connection_metrics.py
+          python3 -B - <<'PY'
+          import sys
+          sys.path.insert(0, "tools")
+          import run_coop_tests as rct
+          rct.test_1_sqlite_migration()
+          rct.test_2_16player_idempotency_replay()
+          rct.test_3_7state_fsm_generation()
+          rct.test_4_static_id_collisions()
+          failed = [name for name, ok, _ in rct.RESULTS if not ok]
+          if failed:
+              raise SystemExit(f"Failed checks: {failed}")
+          PY
+
+      - name: Package clean distribution archive (no map.txt, WSE2, or Steam SDK)
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - "$TAG" <<'PY'
+          import hashlib, json, sys, zipfile
+          from pathlib import Path
+
+          tag = sys.argv[1]
+          root = Path(".")
+          dist = root / "dist"
+          archive = dist / f"WarbandTogether-{tag}-source-and-assets.zip"
+          manifest_files = {}
+
+          with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+              for base in ("module_files", "tools/linux", "deploy/linux-server", "docs"):
+                  base_path = root / base
+                  if not base_path.exists():
+                      continue
+                  for p in sorted(base_path.rglob("*")):
+                      if not p.is_file() or p.name in ("map.txt", "launcher_settings.json"):
+                          continue
+                      if p.suffix.lower() in (".exe", ".dll", ".so", ".sav", ".db", ".log", ".bak"):
+                          continue
+                      rel = p.relative_to(root).as_posix()
+                      data = p.read_bytes()
+                      zf.writestr(rel, data)
+                      manifest_files[rel] = hashlib.sha256(data).hexdigest()
+
+              for extra in ("VERSION.json", "LICENSE", "THIRD_PARTY_LICENSES.md", "README.md"):
+                  p = root / extra
+                  data = p.read_bytes()
+                  zf.writestr(extra, data)
+                  manifest_files[extra] = hashlib.sha256(data).hexdigest()
+
+              meta = json.loads((root / "VERSION.json").read_text(encoding="utf-8"))
+              manifest = {"tag": tag, "protocol": meta["protocol"], "save_version": meta["save_version"], "files": manifest_files}
+              zf.writestr("release-manifest.json", json.dumps(manifest, indent=2) + "\n")
+
+          sums = []
+          for f in sorted(dist.iterdir()):
+              if f.is_file() and f.name != "SHA256SUMS.txt":
+                  sums.append(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}")
+          (dist / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="ascii")
+          print(f"Packaged {archive} ({len(manifest_files)} entries)")
+          PY
+
+      - name: Determine prerelease flag
+        id: meta
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$TAG" == *"-rc"* || "$TAG" == *"-beta"* || "$TAG" == *"-alpha"* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.ref_name }}
+          path: dist/*
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          generate_release_notes: true
+          files: dist/*

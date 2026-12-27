@@ -20,7 +20,7 @@ skills skins sounds strings tableau_materials triggers troops variables
 PROJECT = """
 CoopCampaignLauncher.exe module.ini module_config.ini client/rgl_config.ini
 languages/tr/game_menus.csv languages/tr/quick_strings.csv languages/tr/strings.csv
-languages/cns/z_coop.csv languages/ru/z_coop.csv languages/de/z_coop.csv languages/pl/z_coop.csv languages/fr/z_coop.csv languages/es/z_coop.csv lua/main.lua lua/coop/battle_ipc.lua lua/coop/text.lua
+languages/cns/z_coop.csv languages/ru/z_coop.csv languages/de/z_coop.csv languages/pl/z_coop.csv languages/fr/z_coop.csv languages/es/z_coop.csv lua/main.lua lua/coop/config_generated.lua lua/coop/battle_ipc.lua lua/coop/ipc_db.lua lua/coop/ipc_campaign.lua lua/coop/ipc_battle.lua lua/coop/ipc_social.lua lua/coop/ipc_control.lua lua/coop/bridge.lua lua/coop/chess.lua lua/coop/text.lua lua/coop/text_parse.lua
 server/campaign.txt server/server_config.ini server/battle_0.txt server/battle_1.txt
 server/battle_config_0.ini server/battle_config_1.ini server/migrations/001_v17_fsm_txlog.sql
 """.split()
@@ -45,7 +45,8 @@ def main():
     print(f"Private test staging: {stage}", flush=True)
     compiler = python27()
     run([compiler, "-B", ROOT / "tools/test_coop_phase_ab.py"], cwd=ROOT)
-    python_test("test_coop_ipc.py")
+    python_test("test_coop_ipc_features.py")
+    python_test("test_coop_ipc_slots.py")
     if args.package_name:
         python_test("test_connection_metrics.py")
     inputs = source_hashes()

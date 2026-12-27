@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+# 1. Branch naming check
+branch="$(git symbolic-ref --short -q HEAD || true)"
+if [[ -n "$branch" ]]; then
+  python3 tools/check_commits.py --branch "$branch"
+fi
+
+# 2. Staged file hygiene, Lua sandbox, JSON validity, server credential check
+python3 tools/check_repo_hygiene.py --staged
+
+# 3. Version SSOT, JSON config sync, and file size limits
+python3 tools/check_versions.py
+python3 tools/generate_config.py --check
+python3 tools/check_file_limits.py --staged
+
+# 4. Go formatting check on staged Go files
+mapfile -t staged_go < <(git diff --cached --name-only --diff-filter=ACMR -- 'golauncher/*.go' || true)
+if [[ ${#staged_go[@]} -gt 0 ]] && command -v gofmt >/dev/null 2>&1; then
+  unformatted="$(gofmt -l "${staged_go[@]}")"
+  if [[ -n "$unformatted" ]]; then
+    echo "FAIL: Run gofmt on staged files:" >&2
+    echo "$unformatted" >&2
+    exit 1
+  fi
+fi
+
+# 5. Lua syntax check on staged Lua files
+staged_lua="$(git diff --cached --name-only --diff-filter=ACMR -- '*.lua' || true)"
+if [[ -n "$staged_lua" ]] && command -v luac >/dev/null 2>&1; then
+  while IFS= read -r f; do
+    luac -p "$f"
+  done <<< "$staged_lua"
+fi
+
+# 6. Shell syntax check on staged shell scripts
+staged_sh="$(git diff --cached --name-only --diff-filter=ACMR -- '*.sh' || true)"
+if [[ -n "$staged_sh" ]]; then
+  while IFS= read -r f; do
+    bash -n "$f"
+    if command -v shellcheck >/dev/null 2>&1; then
+      shellcheck "$f"
+    fi
+  done <<< "$staged_sh"
+fi

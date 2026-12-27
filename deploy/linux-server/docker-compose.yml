@@ -1,0 +1,41 @@
+services:
+  warband-together:
+    build:
+      context: ../..
+      dockerfile: deploy/linux-server/Dockerfile
+    container_name: warband-together-server
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      WSE2_VERSION: "${WSE2_VERSION:-1.1.5.8}"
+      SCENE_SLOTS: "${SCENE_SLOTS:-6}"
+      COOP_WORLD_ID: "${COOP_WORLD_ID:-calradia-main}"
+      COOP_ADMIN_ADDR: "127.0.0.1:7289"
+      COOP_ADMIN_TOKEN: "${COOP_ADMIN_TOKEN}"
+      COOP_DIRECT_UDP_ADDR: "${COOP_DIRECT_UDP_ADDR:-0.0.0.0:7290}"
+      COOP_DIRECT_UDP_TOKEN: "${COOP_DIRECT_UDP_TOKEN}"
+    ports:
+      - "7240:7240/udp"
+      - "7241-7263:7241-7263/udp"
+      - "7290:7290/udp"
+    volumes:
+      # Mount your legally owned Warband Modules/Native/map.txt (read-only)
+      - ./native:/data/native:ro
+      # Keep saves & SQLite WAL on local ext4/xfs (never NFS/SMB)
+      - ./saves:/data/saves
+      - ./config:/data/config
+      - ./wse2-cache:/data/wse2-cache
+      - ./wineprefix:/data/wineprefix
+      - ./backups:/data/backups
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+    logging:
+      driver: json-file
+      options:
+        max-size: "25m"
+        max-file: "5"

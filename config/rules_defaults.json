@@ -1,0 +1,29 @@
+{
+  "description": "Default [Coop] campaign world rules matching module_files/server/server_config.ini.",
+  "defaults": {
+    "native_menus": 1,
+    "battle_size": 200,
+    "native_fields": 1,
+    "player_damage": 100,
+    "friendly_fire": 0,
+    "loot": 100,
+    "soldier": 1,
+    "lord_help": 3,
+    "bandit_scale": 100,
+    "campaign_ai": 2,
+    "combat_ai": 2,
+    "time_speed": 100,
+    "cheats": 0,
+    "start_roles": 1,
+    "more_players": 1,
+    "map_speed": 1,
+    "map_speed_who": 1
+  },
+  "ranges": {
+    "battle_size": [40, 500],
+    "player_damage": [25, 50, 100],
+    "friendly_fire": [0, 50, 100],
+    "loot": [100, 200, 300],
+    "map_speed": [1, 2, 3]
+  }
+}

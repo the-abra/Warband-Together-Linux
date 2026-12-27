@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Warband-Together — Launch CoopCampaignLauncher.exe inside Warband's Proton GE prefix
+# Reuses steam_api64.dll, AttachConsole (when available), and Wine plainUDP sockets.
+
+APP_ID="48700"
+UI_URL="http://127.0.0.1:7288/"
+
+find_steam_root() {
+  local candidates=(
+    "${STEAM_ROOT:-}"
+    "$HOME/.local/share/Steam"
+    "$HOME/.steam/steam"
+    "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam"
+  )
+  for c in "${candidates[@]}"; do
+    if [[ -n "$c" && -d "$c/steamapps" ]]; then
+      echo "$c"
+      return 0
+    fi
+  done
+  return 1
+}
+
+find_warband_dir() {
+  local steam_root="$1"
+  local libraries=("$steam_root")
+  local vdf="$steam_root/steamapps/libraryfolders.vdf"
+  if [[ -f "$vdf" ]]; then
+    while IFS= read -r line; do
+      if [[ "$line" =~ \"path\"[[:space:]]+\"([^\"]+)\" ]]; then
+        libraries+=("${BASH_REMATCH[1]}")
+      fi
+    done < "$vdf"
+  fi
+  for lib in "${libraries[@]}"; do
+    local candidate="$lib/steamapps/common/MountBlade Warband"
+    if [[ -d "$candidate" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+find_proton() {
+  if [[ -n "${PROTON_BIN:-}" && -x "$PROTON_BIN" ]]; then
+    echo "$PROTON_BIN"
+    return 0
+  fi
+  local steam_root="$1"
+  local compat_dirs=(
+    "$steam_root/compatibilitytools.d"
+    "$HOME/.steam/root/compatibilitytools.d"
+    "$HOME/.var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d"
+    "/usr/share/steam/compatibilitytools.d"
+    "/usr/local/share/steam/compatibilitytools.d"
+  )
+  for d in "${compat_dirs[@]}"; do
+    if [[ -d "$d" ]]; then
+      local found
+      found="$(find "$d" -maxdepth 1 -type d \( -name 'GE-Proton*' -o -name 'proton-ge*' \) | sort -V | tail -n 1 || true)"
+      if [[ -n "$found" && -x "$found/proton" ]]; then
+        echo "$found/proton"
+        return 0
+      fi
+    fi
+  done
+  return 1
+}
+
+open_native_browser() {
+  local url="$1"
+  for _ in $(seq 1 30); do
+    if curl -fsS "$url" >/dev/null 2>&1; then
+      for browser in chromium google-chrome brave-browser; do
+        if command -v "$browser" >/dev/null 2>&1; then
+          "$browser" --app="$url" --window-size=1120,800 >/dev/null 2>&1 &
+          return 0
+        fi
+      done
+      if command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$url" >/dev/null 2>&1 &
+      fi
+      return 0
+    fi
+    sleep 0.5
+  done
+}
+
+DRY_RUN=0
+if [[ "${1:-}" == "--dry-run" ]]; then
+  DRY_RUN=1
+  shift
+fi
+
+STEAM_ROOT="$(find_steam_root)" || { echo "FAIL: Steam root not found" >&2; exit 1; }
+WARBAND_DIR="$(find_warband_dir "$STEAM_ROOT")" || { echo "FAIL: Warband directory not found" >&2; exit 1; }
+PROTON_BIN="$(find_proton "$STEAM_ROOT")" || { echo "FAIL: GE-Proton not found. Set PROTON_BIN=/path/to/proton" >&2; exit 1; }
+
+COMPAT_DATA="${STEAM_COMPAT_DATA_PATH:-$(cd "$(dirname "$WARBAND_DIR")/../.." && pwd)/compatdata/$APP_ID}"
+LAUNCHER_EXE="${COOP_LAUNCHER_EXE:-$WARBAND_DIR/Modules/CoopCampaign/CoopCampaignLauncher.exe}"
+
+echo "Launching Warband-Together via Proton GE"
+echo "  STEAM_COMPAT_CLIENT_INSTALL_PATH=$STEAM_ROOT"
+echo "  STEAM_COMPAT_DATA_PATH=$COMPAT_DATA"
+echo "  PROTON=$PROTON_BIN"
+echo "  LAUNCHER=$LAUNCHER_EXE"
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  exit 0
+fi
+
+if [[ ! -f "$LAUNCHER_EXE" ]]; then
+  echo "FAIL: Launcher executable not found: $LAUNCHER_EXE" >&2
+  exit 1
+fi
+
+mkdir -p "$COMPAT_DATA"
+export STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_ROOT"
+export STEAM_COMPAT_DATA_PATH="$COMPAT_DATA"
+export SteamAppId="$APP_ID"
+export SteamGameId="$APP_ID"
+export COOP_NO_UI_TIMEOUT=1
+export COOP_STORAGE_DIR="$COMPAT_DATA/pfx/drive_c/users/steamuser/Documents/Mount&Blade Warband WSE2/CoopCampaign"
+
+open_native_browser "$UI_URL" &
+BROWSER_PID=$!
+trap 'kill "$BROWSER_PID" 2>/dev/null || true' EXIT
+
+exec "$PROTON_BIN" run "$LAUNCHER_EXE" --no-ui-timeout "$@"

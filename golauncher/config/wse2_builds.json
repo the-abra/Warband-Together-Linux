@@ -1,0 +1,32 @@
+{
+  "description": "Supported WSE2 binary fingerprints used by launcher patching, CI, and headless Docker boot verification.",
+  "defaultBuild": "1.1.5.8",
+  "executables": {
+    "clientOrig": "mb_warband_wse2_x64.exe",
+    "clientPatched": "mb_warband_wse2_x64_coop5.exe",
+    "serverOrig": "mb_warband_wse2_dedicated_campaign_x64.exe",
+    "serverPatched": "mb_warband_wse2_dedicated_campaign_x64_coop.exe",
+    "battleOrig": "mb_warband_wse2_dedicated_x64.exe",
+    "battlePatched": "mb_warband_wse2_dedicated_x64_coop.exe"
+  },
+  "builds": {
+    "1.1.5.8": {
+      "testOnly": false,
+      "client_sha256": "deee000a11e534acbc8d768896b3dbb8df14041759568c51b14f8317748bfeda",
+      "client_patched_sha256": "78b59e1eb584a36886b02a182f426e62d9dc34437d226d6307de84f792c12d70",
+      "server_sha256": "fb06a2a39de838f699f30236194d62d313f3803dfc23439b319d470cec505000",
+      "server_patched_sha256": "113f671aaeddb03691ea09bdd8797c9c02c6144434e6b69da407eb39636acf4d",
+      "battle_sha256": "ae9bcf66b39e1f22c322f16ab365608da0def5fb1bca29cb8fc0ba116fb2faa3",
+      "battle_patched_sha256": "7b12ff2519bdca06da5b71235dec4b84d690f3312cae9aa027ad1bad77027fbc"
+    },
+    "1.1.5.9": {
+      "testOnly": true,
+      "client_sha256": "4cb88059839688ceac4f2b36c50825062d9b0ea148569510e5b1cca626b36a49",
+      "client_patched_sha256": "54738163c6663da40fa4d7c5e78c2998b1338716747c4d2b8a65d7555b9f87c2",
+      "server_sha256": "b4a18c471ab78697ec28f1c614512f63328e4abdd37acc046a504f2656642431",
+      "server_patched_sha256": "fd3d8f9a76b4791c22eaeca4b819136f7e2e50c110cda721b47ef47fe782bdde",
+      "battle_sha256": "22474a957ecb05be2c9d636023204f07d62975c10f223b0d84ce47c4e58ac3fc",
+      "battle_patched_sha256": "b870a3471feff4eee518aa986422e83827181fe6e18691c8e7b2a72f6c237898"
+    }
+  }
+}

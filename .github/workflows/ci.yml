@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-go-and-python:
+    name: ci-go-and-python
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: golauncher/go.mod
+          cache-dependency-path: golauncher/go.mod
+
+      - name: Set up Python 3
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify gofmt formatting
+        working-directory: golauncher
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [[ -n "$unformatted" ]]; then
+            echo "FAIL: Run gofmt on:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet and test Go launcher (Linux)
+        working-directory: golauncher
+        run: |
+          go vet -unsafeptr=false ./...
+          go test -vet=off -count=1 ./...
+
+      - name: Cross-compile Go launcher (Windows amd64)
+        working-directory: golauncher
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          go vet -unsafeptr=false ./...
+          go build -trimpath -ldflags="-H=windowsgui" -o /tmp/CoopCampaignLauncher.exe .
+
+      - name: Build Go launcher (Linux amd64)
+        working-directory: golauncher
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o /tmp/CoopCampaignLauncher-linux-amd64 .
+
+      - name: Run Python 3 verification suites
+        run: |
+          python3 -B tools/check_commits.py --self-test
+          python3 -B tools/check_versions.py
+          python3 -B tools/test_connection_metrics.py
+          python3 -B - <<'PY'
+          import sys
+          sys.path.insert(0, "tools")
+          import run_coop_tests as rct
+          rct.test_1_sqlite_migration()
+          rct.test_2_16player_idempotency_replay()
+          rct.test_3_7state_fsm_generation()
+          rct.test_4_static_id_collisions()
+          failed = [name for name, ok, _ in rct.RESULTS if not ok]
+          if failed:
+              raise SystemExit(f"Failed checks: {failed}")
+          PY
