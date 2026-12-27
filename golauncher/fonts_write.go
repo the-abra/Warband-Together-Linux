@@ -12,6 +12,15 @@ func writeFont(root, lang string, log func(string)) {
 	if root == "" {
 		return
 	}
+	// Under Proton/Wine DXVK, skipping font merge for Western/Turkish/Cyrillic languages
+	// keeps Warband's crisp native 2048x1024 POT font (which already includes TR glyphs).
+	if os.Getenv("COOP_SKIP_FONT_MERGE") == "1" ||
+		(lang != "cns" && (os.Getenv("STEAM_COMPAT_DATA_PATH") != "" || os.Getenv("WINEPREFIX") != "")) {
+		list, picture := fontFiles(root, lang)
+		_ = os.Remove(list)
+		_ = os.Remove(picture)
+		return
+	}
 	west := []string{filepath.Join(root, "Data", "font_data.xml"), filepath.Join(root, "Textures", "font.dds")}
 	china := []string{filepath.Join(root, "Data", "languages", "cns", "font_data.xml"), filepath.Join(root, "Textures", "languages", "cns", "font.dds")}
 	list, picture := fontFiles(root, lang)

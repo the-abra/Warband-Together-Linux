@@ -10,6 +10,14 @@ import (
 	"strings"
 )
 
+func nextPow2(n int) int {
+	p := 64
+	for p < n {
+		p *= 2
+	}
+	return p
+}
+
 // addLetters draws the letters of other that f does not have below the picture of f.
 func (f *fontSheet) addLetters(other *fontSheet, plan fontPlan, wanted func(int) bool) (list string, picture []byte, added int) {
 	type box struct {
@@ -48,7 +56,8 @@ func (f *fontSheet) addLetters(other *fontSheet, plan fontPlan, wanted func(int)
 		boxes[i].x, boxes[i].y = x, y
 		x, row = x+boxes[i].w+gap, max(row, boxes[i].h)
 	}
-	high := (y + row + 63) / 64 * 64
+	// D3D9 under Wine/Proton DXVK requires power-of-two heights for mipmapped DXT3 textures.
+	high := nextPow2(y + row)
 	if len(boxes) == 0 || high > 8192 {
 		return "", nil, 0
 	}

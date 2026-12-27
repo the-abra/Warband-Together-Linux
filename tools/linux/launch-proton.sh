@@ -74,7 +74,7 @@ open_native_browser() {
   local url="$1"
   for _ in $(seq 1 30); do
     if curl -fsS "$url" >/dev/null 2>&1; then
-      for browser in chromium google-chrome brave-browser; do
+      for browser in chromium google-chrome brave brave-browser; do
         if command -v "$browser" >/dev/null 2>&1; then
           "$browser" --app="$url" --window-size=1120,800 >/dev/null 2>&1 &
           return 0
@@ -123,10 +123,12 @@ export STEAM_COMPAT_DATA_PATH="$COMPAT_DATA"
 export SteamAppId="$APP_ID"
 export SteamGameId="$APP_ID"
 export COOP_NO_UI_TIMEOUT=1
+export COOP_NO_BROWSER=1
+export COOP_SKIP_FONT_MERGE=1
 export COOP_STORAGE_DIR="$COMPAT_DATA/pfx/drive_c/users/steamuser/Documents/Mount&Blade Warband WSE2/CoopCampaign"
 
 open_native_browser "$UI_URL" &
 BROWSER_PID=$!
 trap 'kill "$BROWSER_PID" 2>/dev/null || true' EXIT
 
-exec "$PROTON_BIN" run "$LAUNCHER_EXE" --no-ui-timeout "$@"
+exec "$PROTON_BIN" run "$LAUNCHER_EXE" --no-ui-timeout --no-browser "$@"

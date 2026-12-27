@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -65,6 +66,10 @@ func shouldDisableUITimeout(args []string, getenv func(string) string) bool {
 	// Under Proton GE / Wine, external Linux browsers cannot reliably keep the
 	// Windows launcher heartbeat alive when occluded or tab-throttled.
 	return getenv("STEAM_COMPAT_DATA_PATH") != "" || getenv("WINEPREFIX") != ""
+}
+
+func shouldSkipBrowser(args []string, getenv func(string) string) bool {
+	return slices.Contains(args, "--no-browser") || getenv("COOP_NO_BROWSER") == "1"
 }
 
 func main() {
@@ -128,7 +133,10 @@ func main() {
 
 	touchPing()
 	noUITimeout := shouldDisableUITimeout(os.Args[1:], os.Getenv)
-	win := openAppWindow("http://"+uiAddr+"/", filepath.Join(settingsDir(), "ui-profile"))
+	var win *exec.Cmd
+	if !shouldSkipBrowser(os.Args[1:], os.Getenv) {
+		win = openAppWindow("http://"+uiAddr+"/", filepath.Join(settingsDir(), "ui-profile"))
+	}
 	done := make(chan struct{})
 	if noUITimeout {
 		// Proton GE / Wine mode: stay alive until interrupted or quit endpoint called.

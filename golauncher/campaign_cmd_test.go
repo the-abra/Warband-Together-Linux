@@ -61,4 +61,24 @@ func TestShouldDisableUITimeout(t *testing.T) {
 	}) {
 		t.Fatalf("expected COOP_NO_UI_TIMEOUT=1 to disable timeout")
 	}
+	if shouldSkipBrowser(nil, emptyEnv) {
+		t.Fatalf("expected browser enabled by default")
+	}
+	if !shouldSkipBrowser([]string{"--no-browser"}, emptyEnv) {
+		t.Fatalf("expected --no-browser to skip launching browser")
+	}
+	if !shouldSkipBrowser(nil, func(k string) string {
+		if k == "COOP_NO_BROWSER" {
+			return "1"
+		}
+		return ""
+	}) {
+		t.Fatalf("expected COOP_NO_BROWSER=1 to skip launching browser")
+	}
+	if got := nextPow2(6272); got != 8192 {
+		t.Fatalf("nextPow2(6272) = %d, want 8192", got)
+	}
+	if got := nextPow2(1024); got != 1024 {
+		t.Fatalf("nextPow2(1024) = %d, want 1024", got)
+	}
 }
