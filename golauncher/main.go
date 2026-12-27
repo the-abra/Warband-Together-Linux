@@ -103,7 +103,9 @@ func main() {
 	ln, err := net.Listen("tcp", uiAddr)
 	if err != nil {
 		// zaten acik: mevcut pencereyi tekrar ac
-		openAppWindow("http://"+uiAddr+"/", filepath.Join(settingsDir(), "ui-profile"))
+		if !shouldSkipBrowser(os.Args[1:], os.Getenv) {
+			openAppWindow("http://"+uiAddr+"/", filepath.Join(settingsDir(), "ui-profile"))
+		}
 		return
 	}
 

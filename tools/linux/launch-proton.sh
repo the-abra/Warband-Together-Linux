@@ -72,11 +72,24 @@ find_proton() {
 
 open_native_browser() {
   local url="$1"
+  local profile_dir="${XDG_CACHE_HOME:-$HOME/.cache}/warband-together/ui-profile"
+  mkdir -p "$profile_dir"
   for _ in $(seq 1 30); do
     if curl -fsS "$url" >/dev/null 2>&1; then
       for browser in chromium google-chrome brave brave-browser; do
         if command -v "$browser" >/dev/null 2>&1; then
-          "$browser" --app="$url" --window-size=1120,800 >/dev/null 2>&1 &
+          "$browser" \
+            --app="$url" \
+            --user-data-dir="$profile_dir" \
+            --class=WarbandTogether \
+            --window-size=1120,800 \
+            --no-first-run \
+            --no-default-browser-check \
+            --disable-background-timer-throttling \
+            --disable-backgrounding-occluded-windows \
+            --disable-renderer-backgrounding \
+            --disable-features=Translate,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling \
+            >/dev/null 2>&1 &
           return 0
         fi
       done
