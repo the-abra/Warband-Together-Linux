@@ -50,6 +50,23 @@ find_proton() {
     return 0
   fi
   local steam_root="$1"
+  # Prefer Proton 9.0 first: WSE2 1.1.5.8 client crashes with 0xC0000409 on GE-Proton11-7.
+  local p9_dirs=(
+    "$steam_root/steamapps/common"
+    "$steam_root/compatibilitytools.d"
+    "$HOME/.steam/root/compatibilitytools.d"
+    "/usr/share/steam/compatibilitytools.d"
+  )
+  for d in "${p9_dirs[@]}"; do
+    if [[ -d "$d" ]]; then
+      local found9
+      found9="$(find "$d" -maxdepth 1 -type d \( -name 'Proton 9*' -o -name 'GE-Proton9*' \) | sort -V | tail -n 1 || true)"
+      if [[ -n "$found9" && -x "$found9/proton" ]]; then
+        echo "$found9/proton"
+        return 0
+      fi
+    fi
+  done
   local compat_dirs=(
     "$steam_root/compatibilitytools.d"
     "$HOME/.steam/root/compatibilitytools.d"
@@ -112,7 +129,11 @@ STEAM_ROOT="$(find_steam_root)" || { echo "FAIL: Steam root not found" >&2; exit
 WARBAND_DIR="$(find_warband_dir "$STEAM_ROOT")" || { echo "FAIL: Warband directory not found" >&2; exit 1; }
 PROTON_BIN="$(find_proton "$STEAM_ROOT")" || { echo "FAIL: GE-Proton not found. Set PROTON_BIN=/path/to/proton" >&2; exit 1; }
 
-COMPAT_DATA="${STEAM_COMPAT_DATA_PATH:-$(cd "$(dirname "$WARBAND_DIR")/../.." && pwd)/compatdata/$APP_ID}"
+DEFAULT_COMPAT_DATA="$(cd "$(dirname "$WARBAND_DIR")/../.." && pwd)/compatdata/$APP_ID"
+if [[ "$PROTON_BIN" == *"Proton 9"* || "$PROTON_BIN" == *"GE-Proton9"* ]]; then
+  DEFAULT_COMPAT_DATA="${DEFAULT_COMPAT_DATA}-proton9"
+fi
+COMPAT_DATA="${STEAM_COMPAT_DATA_PATH:-$DEFAULT_COMPAT_DATA}"
 LAUNCHER_EXE="${COOP_LAUNCHER_EXE:-$WARBAND_DIR/Modules/CoopCampaign/CoopCampaignLauncher.exe}"
 
 echo "Launching Warband-Together via Proton GE"

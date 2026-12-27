@@ -38,6 +38,7 @@ Bu betik otomatik olarak:
 
 ## 3. Bilinen Linux / Proton Notları
 
+- **Proton 11 (`GE-Proton11-7`) çökmesi (`0xC0000409`):** WSE2 `1.1.5.8` istemcisi (yamalı ve yamasız) `GE-Proton11-7` üzerinde `Present:` sonrası `+0x4C238F` adresinde `0xC0000409` ile çöküyor. **`launch-proton.sh` otomatik olarak `Proton 9.*` / `GE-Proton9-*` tercih eder** ve Steam'in `compatdata/48700` prefix'ini bozmamak için ayrı `compatdata/48700-proton9` prefix'i kullanır.
 - **SQLite WAL (`coop_battle_ipc.db`):** Oyun ve sunucu dosyaları mutlaka yerel **ext4 / btrfs / xfs** dosya sisteminde olmalıdır. NFS/SMB/NTFS-3G üzerinde SQLite WAL kilitleme sorunları oluşabilir.
 - **Steam Deck:** Desktop Mode'da kurulumu yaptıktan sonra `launch-proton.sh` dosyasını *Add a Non-Steam Game* olarak ekleyip Gaming Mode'dan başlatabilirsiniz.
 - **Manuel yol verme:** Otomatik algılama çalışmazsa:
