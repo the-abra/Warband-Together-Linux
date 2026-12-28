@@ -3206,7 +3206,7 @@ str_coop_v41_pay_ransom|我 愿 付 {reg10}第 纳 尔 换 取 {s55}的 自 由 
 str_coop_v41_ransom_request|{s53}愿 付 {reg10}第 纳 尔 换 取 {s55}的 自 由 。 你 接 受 吗 ？
 str_coop_v41_ransom_paid|{s55}自 由 了 。 {reg10}第 纳 尔 赎 金 已 付 清 。
 str_coop_v41_ransom_failed|赎 金 无 法 支 付 。 没 有 金 钱 易 手 。
-str_coop_v41_manhunt|他 拔 出 了 剑 ！ 结 束 对 话 ， 从 此 地 菜 单 与 他 战 斗 。
+str_coop_v41_manhunt|他 拔 出 了 剑 ！ 结 束 对 话 后 ， 战 斗 立 即 开 始 。
 str_coop_v41_manhunt_won|凶 手 倒 毙 在 你 脚 下 。 派 你 来 的 领 主 会 乐 意 听 到 这 个 消 息 。
 str_coop_v41_manhunt_lost|你 醒 来 时 那 人 已 经 不 见 ， 村 里 没 人 看 到 他 去 了 哪 里 。
 str_coop_v41_alley_won|商 人 丢 下 武 器 ， 跪 倒 在 地 。
@@ -3389,7 +3389,7 @@ str_coop_v59_siege_heir|现 在 由 {s55}指 挥 对 {s56}的 围 攻 。
 str_coop_v59_rides|（ 与 {s1}同 行 ）
 str_coop_v59_goods|让 我 看 看 你 的 货 物 。
 str_coop_v59_no_trade|商 队 现 在 不 与 你 交 易 。
-str_coop_v60_waiting|这 个 世 界 的 十 六 个 位 置 已 满 。 你 的 角 色 安 全 地 等 着 你 ， 请 稍 后 再 试 。
+str_coop_v60_waiting|你 的 角 色 安 全 地 等 着 你 ， 但 这 个 世 界 现 在 没 有 它 的 位 置 。 请 稍 后 再 试 。
 str_coop_v61_runs|{s1}将 地 图 速 度 设 为 {reg1}倍 。
 str_coop_v61_stops|{s1}暂 停 了 地 图 。
 str_coop_v61_back|{s1}正 在 战 斗 或 场 景 中 ， 地 图 恢 复 正 常 速 度 。

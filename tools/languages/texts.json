@@ -1079,13 +1079,13 @@
 "pl": "Dłonie",
 "ru": "Руки"
 },
-"He draws his sword! Leave the talk and fight him from the menu of this place.": {
-"cns": "他拔出了剑！结束对话，从此地菜单与他战斗。",
-"de": "Er zieht sein Schwert! Verlasst das Gespräch und stellt Euch ihm über das Menü dieses Ortes.",
-"es": "¡Desenvaina la espada! Deja la conversación y enfréntate a él desde el menú de este lugar.",
-"fr": "Il tire son épée ! Quittez la conversation et affrontez-le depuis le menu de ce lieu.",
-"pl": "Dobywa miecza! Zakończ rozmowę i walcz z nim z menu tego miejsca.",
-"ru": "Он выхватывает меч! Закончите разговор и сразитесь с ним из меню этого места."
+"He draws his sword! The fight begins as soon as you leave the talk.": {
+"cns": "他拔出了剑！结束对话后，战斗立即开始。",
+"de": "Er zieht sein Schwert! Der Kampf beginnt, sobald Ihr das Gespräch verlasst.",
+"es": "¡Desenvaina la espada! El combate empezará en cuanto dejes la conversación.",
+"fr": "Il tire son épée ! Le combat commence dès que vous quittez la conversation.",
+"pl": "Dobywa miecza! Walka zacznie się, gdy tylko zakończysz rozmowę.",
+"ru": "Он выхватывает меч! Бой начнётся, как только вы закончите разговор."
 },
 "Head": {
 "cns": "头部",
@@ -6911,13 +6911,13 @@
 "pl": "Karawana nie handluje teraz z tobą.",
 "ru": "Караван сейчас с вами не торгует."
 },
-"All sixteen places of this world are taken. Your character is safe and waits for you, try again later.": {
-"cns": "这个世界的十六个位置已满。你的角色安全地等着你，请稍后再试。",
-"de": "Alle sechzehn Plätze dieser Welt sind belegt. Euer Charakter ist sicher und wartet auf Euch, versucht es später noch einmal.",
-"es": "Los dieciséis puestos de este mundo están ocupados. Vuestro personaje está a salvo y os espera; intentadlo más tarde.",
-"fr": "Les seize places de ce monde sont prises. Votre personnage est en sécurité et vous attend, réessayez plus tard.",
-"pl": "Wszystkie szesnaście miejsc w tym świecie jest zajętych. Twoja postać jest bezpieczna i czeka na ciebie, spróbuj później.",
-"ru": "Все шестнадцать мест этого мира заняты. Ваш персонаж в безопасности и ждёт вас, попробуйте позже."
+"Your character is safe and waits for you, but this world has no place for it right now. Try again later.": {
+"cns": "你的角色安全地等着你，但这个世界现在没有它的位置。请稍后再试。",
+"de": "Euer Charakter ist sicher und wartet auf Euch, aber diese Welt hat gerade keinen Platz für ihn. Versucht es später noch einmal.",
+"es": "Vuestro personaje está a salvo y os espera, pero este mundo no tiene sitio para él en este momento. Intentadlo más tarde.",
+"fr": "Votre personnage est en sécurité et vous attend, mais ce monde n'a pas de place pour lui pour le moment. Réessayez plus tard.",
+"pl": "Twoja postać jest bezpieczna i czeka na ciebie, ale w tym świecie nie ma dla niej teraz miejsca. Spróbuj później.",
+"ru": "Ваш персонаж в безопасности и ждёт вас, но сейчас в этом мире для него нет места. Попробуйте позже."
 },
 "{s1} lets the map run at {reg1}x speed.": {
 "cns": "{s1}将地图速度设为{reg1}倍。",

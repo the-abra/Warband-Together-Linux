@@ -7,7 +7,7 @@ const (
 	appIDWarband    = 48700
 	lobbyTagKey     = "coop_app"
 	lobbyTagVal     = "WARBAND_COOP_V1"
-	versionTag      = "v62"
+	versionTag      = "v65"
 	lobbyTypePublic = 2
 )
 
@@ -76,4 +76,6 @@ type Steam interface {
 	SetDirect(on bool)
 	SetLAN(on bool)
 	SetFailureHandler(onFailed func(peer uint64, reason int))
+	NameOf(user uint64) string // 0 = the own name
+	voiceSteam
 }

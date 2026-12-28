@@ -133,6 +133,10 @@ type Settings struct {
 	WarbandRoot string  `json:"warband_root,omitempty"`
 	Direct      bool    `json:"direct,omitempty"` // allow Steam to connect players without a relay
 	LAN         bool    `json:"lan,omitempty"`    // show the own world to players of the same network
+	Voice       bool    `json:"voice,omitempty"`  // voice_proto.go, off until the player wants it
+	VoiceKey    string  `json:"voice_key,omitempty"`
+	VoiceVolume int     `json:"voice_volume,omitempty"`
+	VoiceHold   bool    `json:"voice_hold,omitempty"`
 }
 
 const maxWorlds = 10

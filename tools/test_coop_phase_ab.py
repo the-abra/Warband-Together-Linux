@@ -617,7 +617,7 @@ class Campaign(object):
                 self.attached.pop(get(args[0]), None)
             elif code == op.party_add_leader:
                 self.members.setdefault(get(args[0]), []).insert(0, (get(args[1]), 1))
-            elif code in (op.set_show_messages, op.party_set_ai_patrol_radius, op.faction_set_note_available,
+            elif code in (op.set_show_messages, op.stop_all_sounds, op.party_set_ai_patrol_radius, op.faction_set_note_available,
                           op.options_set_campaign_ai, op.options_set_combat_ai):
                 continue
             elif code == op.party_get_num_prisoners:
@@ -842,8 +842,18 @@ class PhaseABTests(unittest.TestCase):
                                        (op.multiplayer_is_campaign), tick_call])])
         console = SCRIPTS["coop_console_command"]
         index = console.index(tick_call)
-        self.assertIn((op.eq, ":command_type", 0), console[index-4:index])
-        self.assertIn((op.str_equals, s1, "@wtick", 1), console[index-4:index])
+        self.assertIn((op.eq, ":command_type", 0), console[index-5:index])
+        self.assertEqual([(op.this_or_next | op.str_equals, s1, "@wtick", 1), (op.str_equals, s1, "@w", 1)], console[index-4:index-2])
+
+    def test_the_short_console_tick_does_what_the_long_one_does(self):
+        for word, command_type, saves in (("w", 0, 1), ("wtick", 0, 1)):
+            machine = self.autosave_machine()
+            machine.now = 50000
+            machine.run("coop_server_autosave")
+            machine.now += 20
+            machine.strings[header_common.s0] = word
+            machine.run("coop_console_command", command_type, 1)
+            self.assertEqual(saves, len(machine.saves), (word, command_type))
 
     def test_persistent_pool_exhaustion_and_returning_owner(self):
         game = self.game
@@ -898,6 +908,24 @@ class PhaseABTests(unittest.TestCase):
         game.players[5] = (100, -1, -1)
         game.run("coop_find_party_for_player", 5)
         self.assertEqual((game.values[reg0], game.values[reg1]), (self.party, 0))
+
+    def test_a_menu_step_tells_nobody_a_kingdom_that_did_not_change(self):
+        # party_set_faction sends an event to every player, whatever stood there before
+        game = self.game
+        self.bind(2, 100)
+        game.active_parties.add(self.party)
+        said = []
+        game.early_op = lambda code, args, get, put: said.append(get(args[1])) if code == op.party_set_faction else None
+        def step(kingdom):
+            game.run("coop_ctx_load", self.actor)
+            game.values["$players_kingdom"] = kingdom
+            game.run("coop_ctx_save_and_diff", self.actor, -1)
+            return game.parties[self.party, "faction"], len(said)
+        self.assertEqual((ID_factions.fac_kingdom_2, 1), step(ID_factions.fac_kingdom_2))
+        self.assertEqual((ID_factions.fac_kingdom_2, 1), step(ID_factions.fac_kingdom_2))
+        self.assertEqual((ID_factions.fac_kingdom_3, 2), step(ID_factions.fac_kingdom_3))
+        self.assertEqual((self.kingdom, 3), step(0)) # his own side
+        self.assertEqual((self.kingdom, 3), step(0))
 
     def test_owner_only_context_and_world_restore(self):
         game = self.game
@@ -1195,6 +1223,22 @@ class NativeStageATests(unittest.TestCase):
         self.assertEqual(g.values[reg0], full // 2)
         g.run("coop_field_wages", self.party)  # a new week begins
         self.assertEqual(g.values[reg0], full)
+
+    def test_a_look_at_the_budget_costs_nothing(self):
+        g = self.game
+        g.members[self.party] = [(self.actor, 1), (self.volunteer, 28)]
+        g.levels[self.volunteer] = 12
+        g.parties[self.party, slot_party_coop_owner_uid], g.parties[self.party, slot_party_coop_player] = 11, 2
+        g.players.clear()
+        g.run("coop_party_native_wages", self.party)
+        full = g.values[reg0]
+        g.gold[self.actor] = 5000
+        g.parties[self.party, slot_party_coop_rest_days] = 7
+        for _ in range(3): g.run("coop_budget_lines", self.party, self.actor)
+        self.assertEqual((7, 5000), (g.parties[self.party, slot_party_coop_rest_days], g.gold[self.actor]))
+        self.assertEqual(-(full // 2), g.values[reg0 + 1])
+        g.run("coop_server_weekly_budget_tick")
+        self.assertEqual(5000 - full // 2, g.gold[self.actor]) # what the report said
 
     def test_v39d_rest_counts_whole_days_only(self):
         g = self.game
@@ -1675,6 +1719,36 @@ class DialogueTests(unittest.TestCase):
         self.assertNotIn(q, g.active_quests)
         self.assertEqual(0, g.quests[q, slot_quest_coop_owner])
 
+    def life(self, actor, mark):
+        """The row of the life of a player that holds this line, run for him."""
+        from module_coop_life import life_blocks
+        rows = [k for k, (hours, block) in enumerate(life_blocks()) if any(isinstance(o, tuple) and mark in o for o in block)]
+        self.assertEqual(1, len(rows), mark)
+        self.select(actor)
+        self.game.run("cf_coop_life_%d" % rows[0])
+
+    def test_everybody_brings_his_own_cattle(self):
+        g, q = self.game, ID_quests.qst_deliver_cattle
+        first, second, herd = ID_parties.p_village_1, ID_parties.p_village_2, 950
+        g.active_parties.update((first, second, herd))
+        for village in (first, second): g.parties[village, slot_party_type] = spt_village
+        self.cattle(0, first, 5, 100)
+        self.cattle(1, second, 8, 300)
+        came = []
+        def arrives(to, wanted):
+            n = min(wanted, came.pop(0) if came and to == second else 0)
+            g.values[reg0] = n
+        run = g.run
+        g.run = lambda name, *p: (arrives(*p), True)[1] if name == "coop_herd_arrives" else run(name, *p)
+        came[:] = [3]
+        for actor in (0, 1): self.life(actor, "script_coop_herd_arrives")
+        self.assertFalse(g.run("cf_coop_quest_succeeded", q))
+        came[:] = [9]
+        for actor in (0, 1): self.life(actor, "script_coop_herd_arrives")
+        self.assertTrue(g.run("cf_coop_quest_succeeded", q)) # the second one, he never could before
+        self.select(0)
+        self.assertFalse(g.run("cf_coop_quest_succeeded", q))
+
     def test_first_holder_finishing_leaves_the_other_record(self):
         g, q = self.game, ID_quests.qst_deliver_cattle
         self.cattle(0, 61, 5, 100)
@@ -1693,6 +1767,97 @@ class DialogueTests(unittest.TestCase):
         self.assertTrue(self.cattle(2, 64, 3, 50))
         self.assertEqual((self.actor + 2, 64), (g.quests[q, slot_quest_coop_owner], g.quests[q, 1]))
 
+    def test_large_quest_log_is_paced_and_reads_current_records(self):
+        g = self.game
+        g.players = {1: (101, self.party, self.actor)}
+        g.player_slots[1, slot_player_coop_state] = coop_state_hello_ok
+        self.select(0)
+        quests = list(range(1, 10))
+        for q in quests:
+            g.active_quests.add(q)
+            g.quests[q, slot_quest_coop_owner] = self.actor
+            for field in (0, 3, 4):
+                g.strings[62] = "quest %d field %d" % (q, field)
+                g.run("coop_quest_text_put", q, field)
+        def step(ms, name="coop_server_entry_poll"):
+            g.now += ms
+            g.sent = []
+            g.run(name, *([1] if name == "coop_server_quest_sync" else []))
+            return [(pkt[1][0], pkt[2][0] if len(pkt) > 2 else None)
+                    for pl, ev, pkt in g.sent if ev == coop_ev_s2c_quest]
+        initial = step(0, "coop_server_quest_sync")
+        self.assertEqual([(0, None), (2, 1), (1, 1), (2, 1), (2, 1),
+                          (2, 2), (1, 2), (2, 2), (2, 2)], initial)
+        self.assertEqual([], step(1))
+        self.assertEqual([], step(1, "coop_server_quest_sync"))
+        g.active_quests.remove(5)
+        g.active_quests.remove(1)
+        pages = [step(500) for _ in range(5)]
+        self.assertTrue(all(sum(kind == 1 for kind, q in page) <= 2 for page in pages))
+        rows = [item for page in pages for item in page]
+        self.assertEqual([3, 4, 6, 7, 8, 9], [q for kind, q in rows if kind == 1])
+        self.assertEqual([(3, 1)], [(kind, q) for kind, q in rows if kind in (0, 3)])
+        self.assertEqual([], step(5000, "coop_server_quest_sync"))
+
+    def test_quest_refresh_after_sixteen_edits_and_a_256_hour_jump(self):
+        g, q = self.game, ID_quests.qst_deliver_cattle
+        g.players = {1: (101, self.party, self.actor)}
+        g.player_slots[1, slot_player_coop_state] = coop_state_hello_ok
+        self.cattle(0, 61, 5, 100)
+        g.run("coop_server_quest_sync", 1)
+        for i in range(16):
+            g.strings[62] = "updated %d" % i
+            g.run("coop_quest_text_put", q, 3)
+        g.sent = []
+        g.run("coop_server_quest_sync", 1)
+        self.assertIn("updated 15", [pkt[-1] for pl, ev, pkt in g.sent if pkt[1][0] == 2])
+        g.quests[q, slot_quest_coop_rec_begin + slot_quest_coop_rec_hours] += 256
+        g.sent = []
+        g.run("coop_server_quest_sync", 1)
+        self.assertEqual([292], [pkt[6][0] for pl, ev, pkt in g.sent if pkt[1][0] == 1])
+        g.sent = []
+        g.run("coop_server_quest_sync", 1)
+        self.assertEqual([], g.sent)
+
+    def test_quest_pages_progress_even_when_the_first_two_keep_changing(self):
+        g = self.game
+        g.players = {1: (101, self.party, self.actor)}
+        g.player_slots[1, slot_player_coop_state] = coop_state_hello_ok
+        for q in range(1, 7):
+            g.active_quests.add(q)
+            g.quests[q, slot_quest_coop_owner] = self.actor
+        g.run("coop_server_quest_sync", 1)
+        for i in range(2):
+            for q in (1, 2):
+                g.quests[q, slot_quest_expiration_days] = 20 - i
+            g.now += 500
+            g.run("coop_server_entry_poll")
+        self.assertEqual(list(range(1, 7)), [pkt[2][0] for pl, ev, pkt in g.sent if pkt[1][0] == 1])
+
+    def test_a_used_player_number_leaves_no_quest_stamp_behind(self):
+        g, q = self.game, 5
+        g.players = {1: (101, self.party, self.actor)}
+        g.player_slots[1, slot_player_coop_state] = coop_state_hello_ok
+        g.player_slots[1, slot_player_coop_quest_revision + q] = 7
+        g.player_slots[1, slot_player_coop_quest_hours + q] = 40
+        g.active_quests.add(q)
+        g.quests[q, slot_quest_coop_owner] = self.actor + 1 # somebody else's quest
+        g.run("coop_server_quest_sync", 1)
+        self.assertEqual([0], [pkt[1][0] for pl, ev, pkt in g.sent if ev == coop_ev_s2c_quest])
+
+    def test_idle_quest_poll_skips_empty_records(self):
+        g = self.game
+        g.players = {1: (101, self.party, self.actor)}
+        g.player_slots[1, slot_player_coop_state] = coop_state_hello_ok
+        run, lookups = g.run, []
+        def counted(name, *args):
+            if name == "coop_quest_state":
+                lookups.append(args[0])
+            return run(name, *args)
+        g.run = counted
+        g.run("coop_server_quest_sync", 1)
+        self.assertEqual([], lookups)
+
     def test_q_screen_sync_sends_only_changes_and_survives_reconnect(self):
         g, q = self.game, ID_quests.qst_deliver_cattle
         g.players = {1: (101, self.party, self.actor), 2: (102, self.party + 1, self.actor + 1)}
@@ -1705,6 +1870,7 @@ class DialogueTests(unittest.TestCase):
             self.assertTrue(all(row[0] == player for row in g.sent))
             return [[f if isinstance(f, str) else f[0] for f in row[2][1:]] for row in g.sent]
         for player, village, amount, days in ((1, 61, 5, 10), (2, 62, 8, 11)):
+            g.player_slots[player, slot_player_coop_state] = coop_state_hello_ok
             first = sync(player)
             self.assertEqual([[0], [2, q, 0, "Village%d" % village],
                               [1, q, 1, days, 500 + player, 36, amount],
@@ -3169,11 +3335,11 @@ class NativeMarketTests(unittest.TestCase):
         self.assertEqual([row for row in rows if row[2] != row[3]], [(coop_progress_attribute, ca_strength, 7, 8)])
         self.assertLess(sum(bits for _, bits in packet), 4080)
         recruit, militia = ID_troops.trp_swadian_recruit, ID_troops.trp_swadian_militia
-        g.members[self.party] = [(recruit, 3)]
+        g.members[self.party] = [(recruit, 3), (self.actor, 1)]
         g.stack_upgradeable[self.party, 0] = 2
         g.troop_upgrades[recruit, 0] = militia
         g.run("nr_personal_begin", self.actor, window_party)
-        g.members[self.party] = [(recruit, 2), (militia, 1)]
+        g.members[self.party] = [(recruit, 2), (militia, 1), (self.actor, 1)]
         g.run("nr_personal_finish")
         self.assertEqual([event for event, _ in g.sent],
                          [coop_ev_c2s_party_upgrade, coop_ev_c2s_camp_action, coop_ev_c2s_party_upgrade])
@@ -3267,13 +3433,13 @@ class NativeMarketTests(unittest.TestCase):
             g.run("coop_client_window_tick")
             self.assertEqual([], g.sent)
         recruit, militia = ID_troops.trp_swadian_recruit, ID_troops.trp_swadian_militia
-        g.members[self.party] = [(recruit, 3)]
+        g.members[self.party] = [(recruit, 3), (self.actor, 1)]
         g.stack_upgradeable[self.party, 0] = 2
         g.troop_upgrades[recruit, 0] = militia
         g.run("nr_personal_begin", self.actor, window_party)
         g.run("coop_client_window_tick")
         self.assertEqual([], g.sent)
-        g.members[self.party] = [(recruit, 2), (militia, 1)]
+        g.members[self.party] = [(recruit, 2), (militia, 1), (self.actor, 1)]
         g.run("coop_client_window_tick")
         self.assertEqual([0, recruit, 0, 1, 3], [v for v, _ in g.sent[0][1]])
         self.assertEqual(window_party, g.values["$nr_window"])
@@ -3923,6 +4089,25 @@ class NativeMarketTests(unittest.TestCase):
             self.assertEqual(0, client.values["$g_coop_party_due"])
             self.assertEqual((1, 3), take(n, 1, 3)) # from now on every party counts again
 
+    def test_men_are_only_sent_home_by_a_party_that_is_there(self):
+        """v63: the party of the client was empty for a moment, and the server lost dozens of men."""
+        t = ID_troops
+        recruit, militia, archer = t.trp_swadian_recruit, t.trp_swadian_militia, t.trp_vaegir_recruit
+        full = [(recruit, 40), (militia, 20)]
+        def close(now, active=True):
+            client, server = self.roster_pair(full, dict(full), {}, 5000)
+            client.members[self.party] = now
+            if not active: client.active_parties.discard(self.party)
+            client.run("nr_personal_finish")
+            self.late_deliver(client, server)
+            return sorted(server.members[self.party])
+        whole = sorted([(self.actor, 1)] + full)
+        self.assertEqual(whole, close([]))
+        self.assertEqual(whole, close([(self.actor, 1)]))
+        self.assertEqual(whole, close([(self.actor, 1)] + full, False))
+        self.assertEqual(sorted([(self.actor, 1), (recruit, 38), (militia, 20)]), close([(self.actor, 1), (recruit, 38), (militia, 20)]))
+        self.assertEqual(sorted([(self.actor, 1), (militia, 20)]), close([(self.actor, 1), (militia, 20)])) # a whole kind may go
+
     def test_a_refused_promotion_and_a_lost_answer_end_with_the_party_of_the_server(self):
         client, server, recruit, militia, frames, take = self.old_party_pair()
         client.members[self.party] = [(self.actor, 1), (recruit, 2), (militia, 3)]
@@ -4158,7 +4343,7 @@ class NativeMarketTests(unittest.TestCase):
             g.run("nr_inventory_copy", troop, 0)
         g.inventories[self.actor][10], g.inventories[self.merchant][10] = g.inventories[self.merchant][10], g.inventories[self.actor][10]
         g.gold[self.actor] -= 115
-        g.message = iter([self.merchant, 100, 1, 10, self.item, 0, 50])
+        g.message = iter([self.merchant, 100, 1, 0, 10, self.item, 0, 50])
         g.run("coop_client_recv_inventory")
         self.assertEqual(g.values["$nr_merchant"], self.merchant)
         self.assertEqual(g.inventories[self.actor][10], [self.item, 0, 50])
@@ -4238,16 +4423,16 @@ class NativeMarketTests(unittest.TestCase):
         self.setUp()
         server = self.game
         for g in (client, server):
-            g.members[self.party] = [(unit, 6)]
+            g.members[self.party] = [(unit, 6), (self.actor, 1)]
             g.prisoners[self.party] = [(prisoner, 5)]
         client.run("nr_personal_begin", self.actor, window_party)
-        client.members[self.party] = [(unit, 4)]
+        client.members[self.party] = [(unit, 4), (self.actor, 1)]
         client.prisoners[self.party] = [(prisoner, 2)]
         client.run("nr_personal_finish")
         for event, packet in client.sent:
             server.message = iter(v for v, _ in packet)
             server.run("coop_server_on_message", 1, event)
-        self.assertEqual(server.members[self.party], [(unit, 4)])
+        self.assertEqual(server.members[self.party], [(unit, 4), (self.actor, 1)])
         self.assertEqual(server.prisoners[self.party], [(prisoner, 2)])
 
     def test_nr_incomplete(self):
@@ -4823,6 +5008,25 @@ class BattleReturnTests(unittest.TestCase):
         self.assertTrue(all(packet[3][0] == packet[4][0] == 0 for _, event, packet in scene.sent
                             if event == coop_ev_btl_s2c_return))
 
+    def test_beaten_bandits_with_only_wounded_men_do_not_ride_on(self):
+        for template, kind, stays in ((IDS["pt_looters"], 0, False), (IDS["pt_looters"], spt_kingdom_hero_party, True), (IDS["pt_merchant_caravan"], 0, True)):
+            self.setUp()
+            world = self.world
+            world.__dict__.setdefault("templates", {})[self.enemy] = template
+            world.parties[self.enemy, slot_party_type] = kind
+            self.kill_enemies()
+            self.scene.run("coop_btl_check_end")
+            base = world.extra_op
+            def extra(code, args, get, put, base=base):
+                if code == op.party_get_template_id: put(args[0], template); return True
+                if code == op.party_get_num_companions and get(args[1]) == self.enemy: put(args[0], 3); return True
+                if code == op.party_stack_get_num_wounded and get(args[1]) == self.enemy: put(args[0], sum(n for _, n in world.members[self.enemy])); return True
+                return base(code, args, get, put)
+            world.extra_op = extra
+            world.early_op = lambda code, args, get, put: (extra(code, args, get, put) if code in (op.party_get_template_id, op.party_get_num_companions, op.party_stack_get_num_wounded) and (code == op.party_get_template_id or get(args[1]) == self.enemy) else None)
+            self.finish()
+            self.assertEqual(stays, self.enemy in world.active_parties, (template, kind))
+
     def test_defeat_reports_losses_and_never_holds_the_party(self):
         scene, world = self.scene, self.world
         scene.dictionaries[1].update({"@p0_s0_rem": 0, "@p2_s0_rem": 0})
@@ -5114,6 +5318,106 @@ class BattleReturnTests(unittest.TestCase):
         self.assertEqual(1, scene.agents[41][slot_agent_coop_rush])
         self.assertEqual(1, scene.agents[42][slot_agent_coop_rush])
 
+    def test_a_key_nobody_hears_asks_the_server_whose_men_they_are(self):
+        from header_triggers import gk_group0_hear, gk_order_1
+        client = WarHost({}, campaign=False)
+        client.is_server, client.local_player = False, 5
+        client.players[5] = (11, 1, 1)
+        client.values.update({"$g_coop_cur_battle_mode": 0, "$g_coop_btl_native_orders": 1, "$g_coop_btl_returning": 0,
+                              "$g_coop_ord_whose_ms": -100000})
+        client.agents = {1: {"alive": True, "team": 0, "player": 5, "group": -1}, 40: {"alive": True, "team": 0, "group": -1}}
+        pressed, base = set(), client.extra_op
+        def extra(code, args, get, put):
+            if code == op.game_key_clicked: return get(args[0]) in pressed
+            if code == op.agent_get_group: put(args[0], client.agents[get(args[1])]["group"]); return True
+            if code == op.multiplayer_get_my_player: put(args[0], 5); return True
+            return base(code, args, get, put)
+        client.extra_op, client.now = extra, 50000
+        client.run("coop_client_order_whose")
+        self.assertEqual([], client.sent) # he pressed nothing
+        for key in (gk_group0_hear, gk_order_1):
+            pressed.clear(); pressed.add(key)
+            client.sent[:] = []
+            client.run("coop_client_order_whose"); client.run("coop_client_order_whose") # not with every frame
+            self.assertEqual([[0, coop_order_whose, 0]], [[v for v, _ in row[1]] for row in client.sent])
+            client.now += coop_order_whose_ms
+        client.agents[40]["group"], client.sent[:] = 5, []
+        client.run("coop_client_order_whose")
+        self.assertEqual([], client.sent) # they listen, the engine does the rest
+
+    def test_the_voice_of_a_scene_knows_who_stands_where(self):
+        client = WarHost({}, campaign=False)
+        client.is_server = False
+        base = client.extra_op
+        setting = {"key": "8421377"}
+        def extra(code, args, get, put):
+            if code == op.str_is_integer: return setting["key"].isdigit()
+            if code == op.str_to_num: put(args[0], int(setting["key"])); return True
+            return base(code, args, get, put)
+        client.extra_op = extra
+        client.run("coop_client_voice_key")
+        values = [v for v, _ in client.sent[0][1]]
+        self.assertEqual([0, coop_order_voice, 0, 8421377], values)
+        setting["key"] = ""
+        client.run("coop_client_voice_key")
+        self.assertEqual(1, len(client.sent)) # a launcher without voice says nothing
+
+        scene, base_scene = self.scene, self.scene.extra_op
+        def where(code, args, get, put):
+            if code == op.lua_get_top: put(args[0], len(scene.stack)); return True
+            if code == op.agent_get_look_position: return True
+            if code == op.position_get_rotation_around_z: put(args[0], 90); return True
+            if code == op.position_get_z: put(args[0], 7); return True
+            return base_scene(code, args, get, put)
+        scene.extra_op = where
+        scene.values["$g_coop_btl_mode"] = 1 # a tavern as well
+        scene.run("coop_voice_tick")
+        self.assertEqual([], scene.lua_calls) # nobody has a launcher with voice
+        scene.message = iter(values)
+        scene.run("coop_battle_server_on_message", 5, coop_ev_btl_c2s_engine_order)
+        self.assertEqual(8421377, scene.player_slots[5, slot_player_coop_voice_key])
+        self.assertEqual([], scene.orders)
+        scene.lua_results["coop_voice_wanted"] = 0 # the host has it turned off
+        scene.run("coop_voice_tick")
+        self.assertEqual(["coop_voice_wanted"], [c[0] for c in scene.lua_calls])
+        scene.lua_results["coop_voice_wanted"] = 1
+        scene.run("coop_voice_tick")
+        self.assertEqual([(8421377, 5, 5, 7, 90, 1)], scene.named("coop_voice_body"))
+        scene.agents[5]["alive"] = False
+        scene.run("coop_voice_tick")
+        self.assertEqual((8421377, 0, 0, 0, 0, 0), scene.named("coop_voice_body")[-1])
+        self.assertEqual([(self.SLOT, self.BID)] * 2, scene.named("coop_voice_flush"))
+        scene.player_slots[5, slot_player_coop_voice_key] = 0 # he left: one empty list, then silence
+        scene.run("coop_voice_tick"); scene.run("coop_voice_tick")
+        self.assertEqual(3, len(scene.named("coop_voice_flush")))
+
+    def test_the_server_gives_a_player_his_men_back_and_tells_him(self):
+        from module_constants import slot_agent_is_in_scripted_mode
+        scene = self.scene
+        for agent, row in scene.agents.items(): row["group"] = {100: 5, 300: 6, 301: 6}.get(agent, -1)
+        scene.agents[101][slot_agent_is_in_scripted_mode] = 1
+        told, logs, base = [], [], scene.extra_op
+        scene.stubs["coop_btl_send_agents"] = told.append
+        scene.stubs["coop_server_log"] = lambda: logs.append(scene.strings[header_common.s60])
+        def extra(code, args, get, put):
+            if code == op.agent_get_group: put(args[0], scene.agents[get(args[1])]["group"]); return True
+            if code == op.agent_set_group: scene.agents[get(args[0])]["group"] = get(args[1]); return True
+            if code == op.agent_get_class: put(args[0], 0); return True
+            if code == op.store_shl: put(args[0], get(args[1]) << get(args[2])); return True
+            return base(code, args, get, put)
+        scene.extra_op = extra
+        scene.message = iter([0, coop_order_whose, 0])
+        scene.run("coop_battle_server_on_message", 5, coop_ev_btl_c2s_engine_order)
+        self.assertEqual([5, 5, 6, 6], [scene.agents[a]["group"] for a in (100, 101, 300, 301)])
+        self.assertEqual([-1, 5], told)
+        self.assertEqual(1, scene.agents[101][slot_agent_is_in_scripted_mode]) # it was no order
+        self.assertEqual([], scene.orders)
+        self.assertEqual(1, len(logs)); self.assertIn("EMIR_SAHIBI", logs[0])
+        scene.player_slots[5, slot_player_coop_btl_spawned], told[:] = 0, []
+        scene.message = iter([0, coop_order_whose, 0])
+        scene.run("coop_battle_server_on_message", 5, coop_ev_btl_c2s_engine_order)
+        self.assertEqual([], told)
+
     def test_v39c_friendly_losses_are_counted_without_personal_credit(self):
         g = self.scene
         result = g.dictionaries[2]
@@ -5347,6 +5651,59 @@ class MenuBridgeTests(unittest.TestCase):
                            (slot_party_coop_mnu_rest_tgt, target), (slot_party_coop_mnu_rest_until, 10 ** 6)):
             self.game.parties[party, key] = value
 
+    def bandits_in_one_village(self):
+        game, village = self.game, self.villages[0]
+        self.villages[1] = village
+        game.parties[village, slot_village_infested_by_bandits] = ID_troops.trp_forest_bandit
+        fights, joined = [], []
+        def start(player, enemy):
+            party = self.party(player)
+            fights.append((player, game.members[enemy], game.members[game.parties[party, slot_party_coop_mnu_ally]]))
+            game.parties[party, slot_party_coop_battle] = player
+        def reinforce(player, fighter, side):
+            joined.append((player, fighter, side))
+            game.values[reg0] = self.ready
+        self.ready = 1
+        game.stubs["coop_server_battle_start"], game.stubs["coop_def_reinforce"] = start, reinforce
+        for player in (1, 2):
+            self.visit(player)
+        return fights, joined
+
+    def test_the_second_player_joins_the_fight_for_the_village(self):
+        fights, joined = self.bandits_in_one_village()
+        self.pick(1, "village_attack_bandits")
+        self.ready = 0 # the scene is not there yet: he gets the village again and no battle of his own
+        self.pick(2, "village_attack_bandits")
+        self.assertEqual(ID_menus.menu_village + 1, self.game.parties[self.party(2), slot_party_coop_mnu_pending])
+        self.game.parties[self.party(2), slot_party_coop_mnu_pending] = 0
+        self.visit(2)
+        self.ready = 1
+        self.pick(2, "village_attack_bandits")
+        self.assertEqual([(2, self.party(1), 0)] * 2, joined)
+        self.assertEqual(0, self.game.parties[self.party(2), slot_party_coop_mnu_pending])
+        self.assertEqual([1], [player for player, enemy, ally in fights])
+        self.assertEqual({ID_troops.trp_forest_bandit}, {troop for troop, count in fights[0][1]})
+        self.assertEqual({ID_troops.trp_farmer}, {troop for troop, count in fights[0][2]})
+
+    def test_a_fight_of_a_friend_elsewhere_is_not_joined(self):
+        fights, joined = self.bandits_in_one_village()
+        self.pick(1, "village_attack_bandits")
+        self.game.parties[self.party(1), slot_party_coop_mnu_fight_tgt] = ID_parties.p_village_2
+        self.pick(2, "village_attack_bandits")
+        self.assertEqual(([1, 2], []), ([player for player, enemy, ally in fights], joined))
+
+    def test_the_people_of_the_village_never_stand_in_for_bandits_who_left(self):
+        fights, joined = self.bandits_in_one_village()
+        self.game.parties[self.villages[0], slot_village_infested_by_bandits] = 0 # every three days, while the menu is open
+        self.pick(1, "village_attack_bandits")
+        self.assertEqual(([], []), (fights, joined))
+        self.assertEqual(ID_menus.menu_village + 1, self.game.parties[self.party(1), slot_party_coop_mnu_pending])
+        self.assertIn(1, [player for player, text in self.game.notices])
+
+    def test_villagers_do_not_take_the_place_of_an_allied_player(self):
+        packs = [i for i in _all_ops("coop_server_battle_start") if i[:2] == (op.call_script, "script_coop_server_battle_pack_party")]
+        self.assertEqual([":num_p"], [i[5] for i in packs if i[6] == ":menu_ally"])
+
     def test_click_ends_the_wait_and_opens_the_menu(self):
         game, party, village = self.game, self.party(1), self.villages[0]
         wake = lambda: (setattr(game, "message", iter((0, coop_menu_pick_wake))), game.run("coop_server_menu_pick", 1))
@@ -5449,6 +5806,120 @@ class MenuBridgeTests(unittest.TestCase):
         self.game.members[self.party(2)] = [(self.game.players[2][2], 1)]
         self.game.run("coop_server_center_enter", 2, village)
         self.assertIn("recruit_volunteers", self.ids(2))
+
+    def test_talk_opened_by_the_menu_survives_the_closing_menu(self):
+        """v62c: the client answers the close of the menu with center_leave while the talk is already open."""
+        g, village, actor, party = self.game, self.villages[0], self.game.players[1][2], self.party(1)
+        def leave():
+            g.message = iter([village, 0, 0, 0])
+            g.run("coop_server_center_leave", 1)
+        for free, alive in ((1, 1), (0, 0)): # a talk of the old window of the place still ends with it
+            g.player_slots[1, slot_player_coop_center] = village + 1
+            for slot, value in ((slot_troop_coop_dlg_active, 1), (slot_troop_coop_dlg_nopts, 3), (slot_troop_coop_dlg_battle_id, 0),
+                                (slot_troop_coop_dlg_center, village), (slot_troop_coop_dlg_free, free)):
+                g.troops[actor, slot] = value
+            leave()
+            self.assertEqual(alive, g.troops[actor, slot_troop_coop_dlg_active])
+            self.assertEqual(3 * alive, g.troops[actor, slot_troop_coop_dlg_nopts])
+            self.assertEqual(village * alive, g.troops[actor, slot_troop_coop_dlg_center])
+            self.assertEqual(0, g.player_slots[1, slot_player_coop_center])
+
+    def test_menu_and_talk_never_lie_on_each_other(self):
+        # an answer is awaited: the talk is closed. The last words of the man stay until the click. Then the menu comes.
+        for last_words in (0, 1):
+            g, shown, talk = MenuWorld(), [], [True]
+            g.is_server = False
+            g.early_op = lambda code, args, get, put, talk=talk: talk[0] if code == op.is_presentation_active else None
+            g.stubs["coop_client_nm_show"] = lambda *a: shown.append(1)
+            g.stubs["coop_client_garrison_poll"] = lambda *a: None
+            g.values["$g_coop_dlg_close"] = last_words
+            g.message = iter([coop_menu_msg_show, 7])
+            g.run("coop_client_nm_recv")
+            for _ in range(20): g.run("coop_client_nm_poll")
+            self.assertEqual(([], 1 - last_words, 1), (shown, g.values["$g_coop_dlg_kill"], g.values["$g_coop_nm_active"]))
+            talk[0] = False
+            g.run("coop_client_nm_poll")
+            self.assertEqual([1], shown)
+
+    def test_a_click_in_a_closed_menu_gets_an_answer(self):
+        g, closed = self.game, []
+        self.visit(1)
+        g.stubs["coop_mnu_close"] = lambda player: closed.append(player)
+        g.parties[self.party(1), slot_party_coop_mnu_active] = 0
+        g.message = iter((g.parties[self.party(1), slot_party_coop_mnu_serial], 0))
+        g.run("coop_server_menu_pick", 1)
+        self.assertEqual([1], closed)
+
+    def test_talk_with_the_elder_from_the_menu_to_the_last_word(self):
+        """The whole way of the Discord reports: menu, talk, message 102, standing at the gate, a choice, the last words, menu."""
+        g, village, actor, party = self.game, self.villages[0], self.game.players[1][2], self.party(1)
+        g.troops[actor, slot_troop_coop_dlg_free] = 0
+        said, chosen = [], []
+        closes = lambda: len([1 for to, event, packet in g.sent if event == coop_ev_s2c_map_dlg_close])
+        g.stubs["coop_dlg_dk_disp"] = lambda e: None
+        g.stubs["cf_coop_offer_current"] = lambda *a: None
+        g.stubs["coop_friends_settle"] = lambda *a: None
+        def speak(state, slot, uid): # what coop_dlg_run leaves behind
+            said.append(state)
+            last = len(said) > 1
+            g.troops[actor, slot_troop_coop_dlg_active] = 0 if last else 1
+            g.troops[actor, slot_troop_coop_dlg_nopts] = 0 if last else 2
+            g.troops[actor, slot_troop_coop_dlg_lines] = 1
+            g.troops[actor, slot_troop_coop_dlg_opt_e_begin] = -1
+            g.troops[actor, slot_troop_coop_dlg_opt_n_begin] = 77
+        g.stubs["coop_dlg_run"] = speak
+        g.now = 100000
+        self.visit(1)
+        g.parties[party, slot_party_coop_mnu_target] = village
+        g.run("coop_mnu_close", 1)
+        g.run("coop_def_act", 1, coop_menu_act_elder)
+        self.assertEqual((1, 1), (g.troops[actor, slot_troop_coop_dlg_active], g.troops[actor, slot_troop_coop_dlg_free]))
+        g.message = iter([village, 0, 0, 0])
+        g.run("coop_server_center_leave", 1)
+        for _ in range(80): # twenty seconds at the gate
+            g.now += 250
+            g.run("coop_server_center_enter", 1, village)
+            g.run("coop_life_tick", 1)
+            self.assertIsNone(self.menu(1))
+        self.assertEqual((1, 0), (g.troops[actor, slot_troop_coop_dlg_active], g.player_slots[1, slot_player_coop_center]))
+        before = closes()
+        g.run("coop_dlg_map_choose", 1, 0)
+        self.assertEqual((2, 0, before), (len(said), g.troops[actor, slot_troop_coop_dlg_active], closes()))
+        for _ in range(8):
+            g.now += 250
+            g.run("coop_life_tick", 1)
+        self.assertEqual("village", self.menu(1)) # as in Native: back to the village
+
+    def test_leaving_a_place_dismisses_only_from_the_party_he_saw(self):
+        """v63: 10 -> 8 was told by the party window already, and the closing menu took two more."""
+        g, village, party, man = self.game, self.villages[0], self.party(1), ID_troops.trp_swadian_recruit
+        for have, left in ((10, 8), (8, 8), (30, 30)):
+            g.player_slots[1, slot_player_coop_center] = village + 1
+            g.members[party] = [(self.game.players[1][2], 1), (man, have)]
+            g.message = iter([village, 0, 0, 1, man, 10, 8])
+            g.run("coop_server_center_leave", 1)
+            self.assertIn((man, left), g.members[party])
+
+    def test_the_menu_of_the_place_waits_for_the_end_of_the_talk(self):
+        g, village, actor, party = self.game, self.villages[0], self.game.players[1][2], self.party(1)
+        opened = []
+        run = g.run
+        g.run = lambda name, *p: (opened.append(p), True)[1] if name == "coop_talk_back" else run(name, *p)
+        g.now = 100000
+        g.player_slots[1, slot_player_coop_center] = village + 1
+        g.parties[party, slot_party_coop_talk_back] = village + 1
+        for slot, value in ((slot_troop_coop_dlg_active, 1), (slot_troop_coop_dlg_nopts, 3), (slot_troop_coop_dlg_battle_id, 0),
+                            (slot_troop_coop_dlg_center, village), (slot_troop_coop_dlg_free, 1)):
+            g.troops[actor, slot] = value
+        g.message = iter([village, 0, 0, 0])
+        g.run("coop_server_center_leave", 1)
+        for _ in range(60):
+            g.now += 250
+            g.run("coop_life_tick", 1)
+        self.assertEqual([], opened)
+        g.troops[actor, slot_troop_coop_dlg_active] = 0
+        g.run("coop_life_tick", 1); g.run("coop_life_tick", 1)
+        self.assertTrue(opened)
 
     def test_village_menu_and_elder_consume_the_same_offer(self):
         g, village = self.game, self.villages[0]
@@ -5831,9 +6302,19 @@ class MenuBridgeTests(unittest.TestCase):
             game.__dict__.setdefault("quest_states", {})[quest] = ""
             self.assertTrue(game.run("cf_coop_fugitive_here", village))
             self.assertRaises(AssertionError, lambda: self.assertTrue(game.run("cf_coop_fugitive_here", self.villages[1])))
+            self.visit(1); self.left(1); game.parties[party, slot_party_coop_mnu_active] = 0 # he came here through the menu
             game.parties[party, slot_party_coop_manhunt] = village + 1
-            self.visit(1)
-            game.run("coop_def_act", 1, coop_menu_act_manhunt)
+            if outcome == coop_outcome_defeat: # hurt: he rests first, the menu of the village keeps the fight for him
+                game.health[game.players[1][2]] = 10
+                self.visit(1)
+                self.assertEqual("village", self.menu(1))
+                self.assertEqual(village + 1, game.parties[party, slot_party_coop_manhunt])
+                game.health[game.players[1][2]] = 80
+                game.run("coop_def_act", 1, coop_menu_act_manhunt)
+            else: # v62c: the fight is there at once, no menu in between
+                self.visit(1)
+                self.assertIsNone(self.menu(1))
+                self.assertEqual(0, game.player_slots[1, slot_player_coop_center])
             self.assertEqual([(ID_troops.trp_fugitive, 1)], game.members[game.battles[-1][1]])
             self.assertEqual(0, game.parties[party, slot_party_coop_manhunt])
             self.left(1)
@@ -5846,6 +6327,27 @@ class MenuBridgeTests(unittest.TestCase):
             self.pick(1, "continue")
             self.left(1)
         self.assertEqual(["succeeded", "failed"], done)
+
+    def test_the_drunk_fights_as_soon_as_the_talk_is_over(self):
+        game, party, friend, town = self.game, self.party(1), self.party(2), ID_parties.p_town_1
+        game.active_parties.add(town); game.members[town] = [(ID_troops.trp_farmer, 40)]
+        game.parties[town, slot_party_type] = spt_town
+        game.parties[party, slot_party_coop_brawl] = town + 2 # a quarrel in another town
+        game.run("coop_server_center_enter", 1, town)
+        self.assertEqual([], game.battles)
+        self.left(1); game.parties[party, slot_party_coop_mnu_active] = 0
+        game.parties[party, slot_party_coop_brawl] = town + 1
+        game.run("coop_server_center_enter", 2, town) # his friend goes in as always
+        self.assertEqual([], game.battles)
+        game.run("coop_server_center_enter", 1, town)
+        self.assertEqual([(ID_troops.trp_belligerent_drunk, 1)], game.members[game.battles[-1][1]])
+        self.assertEqual((1, 0), (len(game.battles), game.parties[party, slot_party_coop_brawl]))
+        self.assertIsNone(self.menu(1))
+        game.battle_end(1, coop_outcome_victory)
+        game.run("coop_mnu_tick", 1)
+        self.assertEqual("coop_brawl_end", self.menu(1))
+        self.pick(1, "continue")
+        self.assertEqual(1, len(game.battles))
 
     def test_sparring_on_a_training_field(self):
         game, field, party = self.game, ID_parties.p_training_ground_1, self.party(1)
@@ -6415,7 +6917,7 @@ class ConquestTests(unittest.TestCase):
                 game.run("coop_peer_draw", player, other, coop_peer_main)
                 opts = [packet for _, event, packet in game.sent if event == coop_ev_s2c_map_dlg_opt]
                 self.assertEqual(count, len(opts))
-                self.assertEqual(range(count), [packet[1][0] for packet in opts]) # the window opens with the last line
+                self.assertEqual(list(range(count)), [packet[1][0] for packet in opts]) # the window opens with the last line
         game.gold[a], game.gold[b] = 100, 101
         game.run("coop_peer_open", 1, pb)
         game.gold[a] = 99 # spent while the window was open
@@ -6623,6 +7125,21 @@ class ConquestTests(unittest.TestCase):
         self.assertEqual(ID_factions.fac_kingdom_1, self.faction(2))
         self.assertEqual(coop_hostile_relation, game.relations[self.faction(2), self.enemy])
 
+    def test_the_own_side_is_told_only_when_it_changes(self):
+        game, party = self.game, self.party(1)
+        said, old = [], getattr(game, "early_op", None)
+        def early(code, args, get, put):
+            if code == op.party_set_faction: said.append(get(args[1]))
+            return old(code, args, get, put) if old else None
+        game.early_op = early
+        game.run("coop_party_home_faction", party)
+        home, said[:] = self.faction(1), []
+        game.run("coop_party_home_faction", party)
+        self.assertEqual((home, home, []), (self.faction(1), game.values[reg0], said))
+        game.parties[party, "faction"] = ID_factions.fac_neutral
+        game.run("coop_party_home_faction", party)
+        self.assertEqual((home, [home]), (self.faction(1), said))
+
     def test_ended_contract_and_prison_lead_back_to_the_own_side(self):
         game, party = self.game, self.party(1)
         own = self.faction(1)
@@ -6701,7 +7218,7 @@ class ConquestTests(unittest.TestCase):
         self.assertEqual([(self.castle, self.party(1))], taken)
         self.assertIsNone(self.menu(1))
 
-    def conquer(self, player=1):
+    def conquer(self, player=1, real_map=False):
         game = self.game
         self.orders = []
         game.stubs["get_closest_walled_center_of_faction"] = lambda *a: game.values.__setitem__(reg0, ID_parties.p_castle_2)
@@ -6712,7 +7229,49 @@ class ConquestTests(unittest.TestCase):
         game.stubs["order_best_besieger_party_to_guard_center"] = lambda *a: None
         self.fiefs = []
         game.stubs["coop_server_send_world_fiefs"] = lambda p: self.fiefs.append(p)
+        if real_map:
+            game.stubs.pop("coop_server_send_world_fiefs")
+            game.stubs.pop("coop_server_send_world_state", None)
+            game.stubs.pop("coop_siege_show", None)
+            for pl in (1, 2):
+                game.run("coop_server_send_world_fiefs", pl)
+        game.values["$g_coop_fief_ms"] = -4000
+        game.run("coop_server_faction_tick") # the scan that has run long before
+        self.fiefs, game.sent = [], []
         game.run("coop_server_conquest", self.castle, self.party(player))
+
+    def test_owners_with_the_same_signature_are_told_too(self):
+        g = self.game
+        for name in ("coop_server_send_world_fiefs", "coop_server_send_world_state"):
+            g.stubs.pop(name, None)
+        def tick():
+            g.sent, g.now = [], g.now + 4000
+            g.run("coop_server_faction_tick")
+            return [(pl, pkt) for pl, ev, pkt in g.sent if ev == coop_ev_s2c_world_fiefs]
+        g.parties[self.castle, "faction"], g.parties[self.castle, slot_town_lord] = 15, 216
+        for pl in (1, 2):
+            g.run("coop_server_send_world_fiefs", pl)
+        self.assertEqual([], tick())
+        before = g.values["$g_coop_fief_sig"]
+        g.parties[self.castle, "faction"], g.parties[self.castle, slot_town_lord] = 22, -1 # 15 * 31 + 216 == 22 * 31 - 1
+        told = tick()
+        self.assertEqual(before, g.values["$g_coop_fief_sig"])
+        self.assertEqual([1, 2], [pl for pl, pkt in told])
+        for pl, pkt in told:
+            self.assertEqual([2, 1, self.castle, 22, 0, 0], [field[0] for field in pkt[1:]])
+        self.assertEqual([], tick())
+
+    def test_only_a_new_kingdom_brings_the_whole_map_after_a_conquest(self):
+        def kinds():
+            return sorted(set(pkt[1][0] for pl, ev, pkt in self.game.sent if pl == 2 and ev == coop_ev_s2c_world_fiefs))
+        self.conquer(real_map=True)
+        self.assertIn(1, kinds())
+        self.setUp()
+        self.game.factions[self.faction(1), slot_faction_state] = sfs_active
+        self.conquer(real_map=True)
+        self.assertEqual([2], kinds())
+        self.assertTrue(any(pl == 2 and ev == coop_ev_s2c_world_state for pl, ev, pkt in self.game.sent))
+        self.assertEqual(1, sum(pl == 2 and ev == coop_ev_s2c_world_fiefs for pl, ev, pkt in self.game.sent))
 
     def test_conquest_founds_a_kingdom_and_everybody_hears_of_it(self):
         game, castle = self.game, self.castle
@@ -7037,8 +7596,9 @@ class ConquestTests(unittest.TestCase):
         game.stubs.pop("coop_server_send_world_fiefs", None)
         game.sent = []
         game.run("coop_server_send_world_fiefs", 2)
-        for _, event, packet in game.sent:
-            if event == coop_ev_s2c_world_fiefs:
+        self.politics_until_quiet(game)
+        for player, event, packet in game.sent:
+            if event == coop_ev_s2c_world_fiefs and player == 2:
                 client.message = iter([row if isinstance(row, str) else row[0] for row in packet[1:]])
                 client.run("coop_client_recv_world_fiefs")
                 self.assertEqual([], list(client.message))
@@ -7049,6 +7609,473 @@ class ConquestTests(unittest.TestCase):
         self.assertEqual(4, client.factions[b, provocation])
         self.assertEqual(b, client.troops[lord, "faction"])
         self.assertEqual(slto_kingdom_hero, client.troops[lord, slot_troop_occupation])
+
+    def politics_until_quiet(self, game):
+        """Runs the half second ticks until nothing is told any more. Returns the bits of each tick for player 2."""
+        game.stubs.pop("coop_server_send_profile", None)
+        sizes, quiet = [], 0
+        while quiet < 10:
+            n = len(game.sent)
+            game.now += 500
+            game.run("coop_politics_tick")
+            sizes.append(sum(24 + sum(row[1] for row in packet if not isinstance(row, str)) for player, _, packet in game.sent[n:] if player == 2))
+            quiet = 0 if sizes[-1] else quiet + 1
+            self.assertLess(len(sizes), 400)
+        return sizes
+
+    def test_politics_never_come_all_at_once(self):
+        for chaos in (0, 1):
+            self.setUp()
+            self.politics_in_pieces(chaos)
+
+    def politics_in_pieces(self, chaos):
+        from module_constants import (slot_faction_war_damage_inflicted_on_factions_begin, slot_faction_marshall, kingdoms_begin, kingdoms_end,
+                                      npc_kingdoms_begin)
+        game = self.game
+        for name in ("coop_server_send_world_fiefs", "coop_server_send_char_sync"):
+            game.stubs.pop(name, None)
+        first, last = IDS[npc_kingdoms_begin], IDS[kingdoms_end]
+        towns = list(range(ID_factions.fac_town_realm_1, ID_factions.fac_town_realms_end))
+        self.assertEqual(16, len(towns))
+        everybody = list(range(first, last)) + towns * chaos
+        game.values["$g_coop_chaos"] = chaos
+        for fac in everybody:
+            game.factions[fac, slot_faction_state] = sfs_active
+        self.politics_until_quiet(game)
+        for player in (1, 2):
+            game.player_slots[player, slot_player_coop_politics] = 0
+        game.sent = []
+        game.run("coop_server_send_world_fiefs", 2)
+        kinds = [packet[1][0] for _, event, packet in game.sent if event == coop_ev_s2c_world_fiefs]
+        self.assertNotIn(8, kinds)
+        game.sent = []
+        sizes = self.politics_until_quiet(game)
+        self.assertLessEqual(max(sizes), 2 * 8 * 230)
+        rows = [packet[4][0] for player, _, packet in game.sent if player == 2 and packet[1][0] == 8 and packet[3][0] == 0]
+        self.assertEqual(everybody, rows)
+        # What the guest makes of it, also of the last realm.
+        client = self.client()
+        client.values["$g_coop_chaos"] = chaos
+        client.local_player, client.players[2] = 2, game.players[2]
+        for fac in everybody:
+            game.factions[fac, slot_faction_marshall] = 1000 + fac
+        game.relations[everybody[-1], everybody[0]] = -40
+        game.sent = []
+        self.politics_until_quiet(game)
+        for player, event, packet in game.sent:
+            if player == 2 and event == coop_ev_s2c_world_fiefs:
+                client.message = iter([row if isinstance(row, str) else row[0] for row in packet[1:]])
+                client.run("coop_client_recv_world_fiefs")
+                self.assertEqual([], list(client.message))
+        self.assertEqual([1000 + fac for fac in everybody], [client.factions[fac, slot_faction_marshall] for fac in everybody])
+        self.assertEqual(-40, client.relations[everybody[-1], everybody[0]])
+        # The same again when his character is told: nothing of the kingdoms.
+        game.sent = []
+        game.run("coop_server_send_char_sync", 2)
+        self.assertEqual([], [1 for _, event, _ in game.sent if event == coop_ev_s2c_world_fiefs])
+        # War damage somewhere on the map: one row, and not again within a minute.
+        for player in (1, 2):
+            game.player_slots[player, slot_player_coop_politics] = 1000
+        a = everybody[-1]
+        game.factions[a, slot_faction_marshall] = -1
+        self.politics_until_quiet(game)
+        damage = slot_faction_war_damage_inflicted_on_factions_begin + 1
+        def told(change, ms):
+            game.sent = []
+            change()
+            end = game.now + ms
+            while game.now < end:
+                game.now += 500
+                game.run("coop_politics_tick")
+            return [packet[4][0] for player, _, packet in game.sent if player == 2 and packet[1][0] == 8]
+        def hurt(by):
+            def change():
+                game.factions[a, damage] = game.factions.get((a, damage), 0) + by
+            return change
+        game.now += 70000
+        self.assertEqual([a], told(hurt(5), 10000))
+        self.assertEqual([], told(hurt(5), 10000))
+        self.assertEqual([a], told(lambda: None, 60000))
+        def marshal():
+            game.factions[a, slot_faction_marshall] = ID_troops.trp_knight_1_1
+        self.assertEqual([a], told(marshal, 10000))
+        # The renown of a player: his profile alone.
+        def renown():
+            game.troops[game.players[1][2], slot_troop_coop_renown] = game.troops[game.players[1][2], slot_troop_renown] = 777
+        game.sent = []
+        self.assertEqual([], told(renown, 10000))
+        self.assertEqual([4], [packet[1][0] for player, event, packet in game.sent if player == 2 and event == coop_ev_s2c_world_fiefs])
+
+    def hello(self, ping):
+        """Player 2 comes back from a battle and says HELLO. Returns the list of players who got the whole map."""
+        game, told, base = self.game, [], self.game.extra_op
+
+        def extra(code, args, get, put):
+            if code == op.player_get_ping:
+                put(args[0], ping)
+                return True
+            return base(code, args, get, put)
+        game.extra_op = extra
+        for name in ("coop_server_send_party_sync", "coop_server_send_inventory", "coop_server_send_ctx_delta", "coop_perf_return",
+                     "coop_peer_deliver_notice", "coop_server_send_post_battle", "coop_link_log", "coop_pace_send", "coop_start_need",
+                     "coop_server_log"):
+            game.stubs[name] = lambda *a: None
+        game.stubs.pop("coop_server_send_char_sync", None)
+
+        def whole_map(player):
+            told.append(player)
+            game.player_slots[player, slot_player_coop_politics] = 1
+        game.stubs["coop_server_send_world_fiefs"] = whole_map
+        game.values["$g_coop_ipc_initialized"] = 0 # nobody is welcomed anew by the poll
+        game.player_slots[2, slot_player_coop_state] = coop_state_joined
+        game.player_slots[2, slot_player_coop_politics] = 0
+        game.message = iter((0, coop_mod_version, coop_protocol_version, 0))
+        game.run("coop_server_on_message", 2, coop_ev_c2s_hello)
+        self.assertEqual(coop_state_hello_ok, game.player_slots[2, slot_player_coop_state])
+        return told
+
+    def test_the_map_and_the_quests_follow_hello_in_two_steps(self):
+        game = self.game
+        told = self.hello(100)
+        due = game.player_slots[2, slot_player_coop_map_due_ms]
+        self.assertEqual([], told) # his character goes at once, the map waits
+        self.assertEqual(game.now + 700, due)
+        self.assertEqual(game.now + 1400, game.player_slots[2, slot_player_coop_world_state_ms]) # quests after the map
+        game.now = due - 1
+        game.run("coop_server_entry_poll")
+        game.run("coop_server_send_char_sync", 2) # a new character is made meanwhile
+        self.assertEqual([], told)
+        game.now = due
+        game.run("coop_server_entry_poll")
+        self.assertEqual([2], told)
+        game.now += 5000
+        game.run("coop_server_entry_poll")
+        game.run("coop_server_send_char_sync", 2)
+        self.assertEqual([2], told)
+
+    def test_join_news_does_not_repeat_full_map_profiles_or_stack_first_rows(self):
+        from module_constants import npc_kingdoms_begin, npc_kingdoms_end
+        for paused in (0, 1):
+            self.setUp()
+            g = self.game
+            self.hello(100)
+            for name in ("coop_server_send_world_fiefs", "coop_server_send_world_state"):
+                g.stubs.pop(name, None)
+            g.values["$g_coop_world_paused"] = paused
+            for i in range(coop_max_players):
+                p = ID_parties.p_coop_player_00 + i
+                g.parties[p, slot_party_coop_char_created] = 1
+                g.parties[p, slot_party_coop_owner_uid] = 100 + i
+            for f in range(IDS[npc_kingdoms_begin], IDS[npc_kingdoms_end]):
+                g.factions[f, slot_faction_state] = sfs_active
+            def messages(kind):
+                return [packet for player, event, packet in g.sent
+                        if player == 2 and event == coop_ev_s2c_world_fiefs and packet[1][0] == kind]
+            g.now += 700
+            g.sent = []
+            g.run("coop_server_entry_poll")
+            if not paused:
+                g.run("coop_server_news_tick")
+            self.assertEqual(list(range(coop_max_players)), [row[3][0] for row in messages(4)])
+            self.assertEqual([], messages(8))
+            g.sent = []
+            actor = ID_troops.trp_coop_player_00 + 15
+            g.troops[actor, slot_troop_renown] = g.troops[actor, slot_troop_coop_renown] = 777
+            g.now = g.player_slots[2, slot_player_coop_world_state_ms]
+            g.run("coop_server_news_tick")
+            self.assertEqual([15], [row[3][0] for row in messages(4)])
+            self.assertTrue(any(pl == 2 and ev == coop_ev_s2c_quest for pl, ev, packet in g.sent))
+            self.assertEqual([], messages(8))
+            g.sent = []
+            g.now += 500
+            g.run("coop_server_news_tick")
+            self.assertEqual(2, len(messages(8)))
+            self.assertEqual([], messages(4))
+
+    def test_profile_delta_is_per_recipient_and_handles_a_reverted_snapshot(self):
+        g = self.game
+        party, actor = g.players[1][1:]
+        g.stubs.pop("coop_server_send_world_fiefs", None)
+        def set_renown(value):
+            g.troops[actor, slot_troop_renown] = g.troops[actor, slot_troop_coop_renown] = value
+        def recipients():
+            g.sent = []
+            g.run("coop_politics_tick")
+            return [pl for pl, ev, packet in g.sent if ev == coop_ev_s2c_world_fiefs
+                    and packet[1][0] == 4 and packet[3][0] == party - ID_parties.p_coop_player_00]
+        set_renown(100)
+        for pl in (1, 2):
+            g.run("coop_server_send_world_fiefs", pl)
+        self.assertEqual([], recipients())
+        set_renown(101)
+        g.run("coop_server_send_world_fiefs", 2)
+        self.assertEqual([1], recipients())
+        set_renown(200)
+        g.run("coop_server_send_world_fiefs", 2)
+        set_renown(101)
+        self.assertEqual([2], recipients())
+        self.assertEqual([], recipients())
+
+    def test_native_renown_reaches_the_others_without_another_cause(self):
+        g = self.game
+        party, actor = g.players[1][1:]
+        g.stubs.pop("coop_server_send_world_fiefs", None)
+        g.troops[actor, slot_troop_renown] = g.troops[actor, slot_troop_coop_renown] = 100
+        g.troops[actor, slot_troop_coop_renown_migrated] = 1
+        for pl in (1, 2):
+            g.run("coop_server_send_world_fiefs", pl)
+        g.run("coop_politics_tick")
+        g.troops[actor, slot_troop_renown] = 250 # a Native script knows only this slot
+        g.sent = []
+        g.run("coop_politics_tick")
+        self.assertEqual([1, 2], sorted(pl for pl, ev, packet in g.sent if ev == coop_ev_s2c_world_fiefs
+                         and packet[1][0] == 4 and packet[3][0] == party - ID_parties.p_coop_player_00))
+
+    def test_a_new_character_in_a_used_place_hears_his_own_profile(self):
+        g = self.game
+        party, actor = g.players[1][1:]
+        index = party - ID_parties.p_coop_player_00
+        g.stubs.pop("coop_server_send_world_fiefs", None)
+        for pl in (1, 2):
+            g.run("coop_server_send_world_fiefs", pl)
+        g.run("coop_politics_tick")
+        g.player_slots[1, slot_player_coop_profile_seen + index] = 0 # his map came before he was made
+        def mine():
+            g.sent = []
+            g.run("coop_politics_tick")
+            return [pl for pl, ev, packet in g.sent if ev == coop_ev_s2c_world_fiefs
+                    and packet[1][0] == 4 and packet[3][0] == index]
+        self.assertEqual([], mine())
+        stamp = slot_faction_coop_told_player + index
+        g.factions[ID_factions.fac_kingdom_1, stamp] = 0 # what coop_server_char_create does
+        self.assertEqual([1], mine())
+        ops = _all_ops("coop_server_char_create")
+        self.assertIn((op.faction_set_slot, "fac_kingdom_1", ":stamp", 0), ops)
+
+    def test_cold_politics_rows_are_sent_once(self):
+        from module_constants import npc_kingdoms_begin
+        g = self.game
+        for f in range(IDS[npc_kingdoms_begin], IDS[npc_kingdoms_begin] + 2):
+            g.factions[f, slot_faction_state] = sfs_active
+        g.player_slots[2, slot_player_coop_politics] = 1
+        g.sent = []
+        g.run("coop_politics_tick")
+        self.assertEqual(list(range(IDS[npc_kingdoms_begin], IDS[npc_kingdoms_begin] + 2)),
+                         [packet[4][0] for pl, ev, packet in g.sent
+                          if pl == 2 and ev == coop_ev_s2c_world_fiefs and packet[1][0] == 8])
+
+    def test_quest_sync_waits_for_hello_and_actual_post_map_deadline(self):
+        g = self.game
+        g.player_slots[2, slot_player_coop_state] = coop_state_joined
+        g.sent = []
+        g.run("coop_server_quest_sync", 2)
+        self.assertFalse(any(pl == 2 and ev == coop_ev_s2c_quest for pl, ev, packet in g.sent))
+        self.hello(100)
+        g.now += 700
+        g.run("coop_server_entry_poll")
+        g.sent = []
+        g.now = g.player_slots[2, slot_player_coop_world_state_ms] - 1
+        g.run("coop_server_quest_sync", 2)
+        self.assertFalse(any(pl == 2 and ev == coop_ev_s2c_quest for pl, ev, packet in g.sent))
+        g.now += 1
+        g.run("coop_server_news_tick")
+        self.assertTrue(any(pl == 2 and ev == coop_ev_s2c_quest for pl, ev, packet in g.sent))
+
+    def test_no_change_brings_the_map_or_the_quests_before_their_time(self):
+        game = self.game
+        self.hello(100)
+        real = game.stubs.pop("coop_server_send_world_fiefs")
+        game.sent = []
+        game.run("coop_server_send_world_fiefs", 2) # a castle changed hands meanwhile
+        game.run("coop_server_quest_sync", 2) # or somebody else stormed a lair of his
+        self.assertEqual([], [event for player, event, packet in game.sent if player == 2 and event in (coop_ev_s2c_world_fiefs, coop_ev_s2c_quest)])
+        game.stubs["coop_server_send_world_fiefs"] = real
+
+    def test_a_late_server_still_sends_the_map_before_the_quests(self):
+        game = self.game
+        told = self.hello(100)
+        order = []
+        real = game.stubs["coop_server_send_world_fiefs"]
+        game.stubs["coop_server_send_world_fiefs"] = lambda player: (order.append(("map", game.now)), real(player))
+        game.stubs["coop_server_quest_sync"] = lambda player: order.append(("quests", game.now)) if player == 2 else None
+        game.stubs["coop_server_send_world_state"] = lambda player: None
+        for name in ("coop_server_faction_tick", "coop_politics_tick"):
+            game.stubs[name] = lambda *a: None
+        game.now += 5000 # both times have passed when the server looks again
+        game.run("coop_server_v20_1_tick")
+        self.assertEqual([], order)
+        start = game.now
+        game.run("coop_server_entry_poll")
+        game.run("coop_server_v20_1_tick")
+        self.assertEqual([("map", start)], order) # the quests keep their distance to the map
+        game.now = start + 700
+        game.run("coop_server_v20_1_tick")
+        self.assertEqual([("map", start), ("quests", start + 700)], order)
+
+    def test_a_slow_line_waits_at_most_two_seconds_and_a_new_connection_starts_clean(self):
+        game = self.game
+        self.hello(5000)
+        self.assertEqual(game.now + 1900, game.player_slots[2, slot_player_coop_map_due_ms])
+        for script in ("coop_server_player_left", "coop_server_player_joined"):
+            self.assertIn((op.player_set_slot, ":player_no", slot_player_coop_map_due_ms, 0), SCRIPTS[script])
+
+    def test_on_a_paused_map_the_quests_and_the_news_still_come(self):
+        game, news = self.game, []
+        self.hello(100)
+        game.stubs["coop_server_quest_sync"] = lambda player: news.append(("quests", game.now)) if player == 2 else None
+        game.stubs["coop_server_send_world_state"] = lambda player: None
+        game.stubs["coop_server_faction_tick"] = lambda *a: None
+        game.stubs["coop_politics_tick"] = lambda *a: news.append(("politics", game.now))
+        game.values["$g_coop_world_paused"] = 1 # the trigger of the campaign clock does not fire now
+        start = game.now + 700
+        for moment in (start, start + 100, start + 700):
+            game.now = moment
+            game.run("coop_server_entry_poll")
+        self.assertEqual([("politics", start), ("politics", start + 700), ("quests", start + 700)], news)
+        game.values["$g_coop_world_paused"] = 0 # running again: coop_server_v20_1_tick tells, not the poll
+        game.now += 10000
+        game.run("coop_server_entry_poll")
+        self.assertEqual(3, len(news))
+
+    def test_a_map_before_hello_does_not_take_the_place_of_the_one_after_it(self):
+        game = self.game
+        game.player_slots[2, slot_player_coop_state] = coop_state_joined
+        game.player_slots[2, slot_player_coop_politics] = 0
+        game.player_slots[2, slot_player_coop_map_due_ms] = 0
+        game.sent = []
+        game.run("coop_server_send_world_fiefs", 2) # a friend has just finished making his character
+        self.assertEqual([], [event for player, event, packet in game.sent if player == 2])
+        self.assertEqual(0, game.player_slots[2, slot_player_coop_politics])
+        game.player_slots[2, slot_player_coop_state] = coop_state_hello_ok
+        game.run("coop_server_send_world_fiefs", 2)
+        self.assertIn(coop_ev_s2c_world_fiefs, [event for player, event, packet in game.sent if player == 2])
+
+    def test_fief_scan_only_refreshes_players_with_an_old_map(self):
+        g = self.game
+        g.stubs.pop("coop_server_send_world_fiefs", None)
+        def tick():
+            g.sent = []
+            g.now += 4000
+            g.run("coop_server_faction_tick")
+            return [pl for pl, ev, pkt in g.sent if ev == coop_ev_s2c_world_fiefs
+                    and (pkt[1][0] == 1 or pkt[1][0] == 2 and pkt[2][0])] # the whole map or, v65, its changes
+        for pl in (1, 2):
+            g.run("coop_server_send_world_fiefs", pl)
+        g.parties[self.castle, "faction"] = ID_factions.fac_kingdom_5
+        g.run("coop_server_send_world_fiefs", 2)
+        self.assertEqual([1], tick())  # ownership changed before the first poll
+        self.assertEqual([], tick())
+        g.parties[self.castle, slot_town_lord] = ID_troops.trp_knight_5_1
+        g.run("coop_server_send_world_fiefs", 1)
+        self.assertEqual([2], tick())
+        g.parties[self.castle, slot_town_lord] = -1
+        g.run("coop_server_send_world_fiefs", 2)
+        g.parties[self.castle, slot_town_lord] = ID_troops.trp_knight_5_1
+        self.assertEqual([2], tick())  # reverted between polls
+        g.values["$g_coop_fief_sig"] = 1
+        self.assertEqual([1, 2], tick())  # force refresh of names and banners
+        self.assertEqual([], tick())
+
+    def test_the_market_basket_and_the_quest_cache_do_not_share_slots(self):
+        import module_coop_scripts as m
+        from module_constants import centers_begin, centers_end
+        end = m._nr_stage_rows + m._nr_trade_capacity * len(m._nr_stage_fields)
+        areas = [(m._nr_stage_count, end), (slot_player_coop_quest_revision, slot_player_coop_quest_revision + 256),
+                 (slot_player_coop_quest_hours, slot_player_coop_quest_hours + 256),
+                 (slot_player_coop_map_told, slot_player_coop_map_told + IDS[centers_end] - IDS[centers_begin])]
+        areas.sort()
+        for (_, before), (after, _) in zip(areas, areas[1:]):
+            self.assertLessEqual(before, after)
+
+    def test_siege_news_waits_for_the_first_map(self):
+        g = self.game
+        g.stubs.pop("coop_siege_show", None)
+        g.stubs.pop("coop_server_send_world_state", None)
+        g.player_slots[2, slot_player_coop_map_due_ms] = g.now + 500
+        g.sent = []
+        g.run("coop_siege_show")
+        self.assertEqual([1], [pl for pl, ev, pkt in g.sent if ev == coop_ev_s2c_world_state])
+
+    def test_a_changed_place_does_not_send_the_whole_map(self):
+        g = self.game
+        for name in ("coop_server_send_world_fiefs", "coop_server_send_world_state"):
+            g.stubs.pop(name, None)
+        client = self.client()
+        client.local_player = 2
+        client.players[2] = g.players[2]
+        from module_constants import centers_begin, centers_end, stl_unassigned
+        first, last = IDS[centers_begin], IDS[centers_end]
+        def deliver():
+            packets = [pkt for pl, ev, pkt in g.sent if pl == 2 and ev == coop_ev_s2c_world_fiefs]
+            for pkt in packets:
+                client.message = iter([row if isinstance(row, str) else row[0] for row in pkt[1:]])
+                client.run("coop_client_recv_world_fiefs")
+                self.assertEqual([], list(client.message))
+            return packets
+        def tick():
+            g.sent = []
+            g.now += 4000
+            g.run("coop_server_faction_tick")
+            return deliver()
+        def same():
+            for c in range(first, last):
+                self.assertEqual(g.parties[c, "faction"], client.parties[c, "faction"], c)
+                lord = g.parties[c, slot_town_lord]
+                self.assertEqual(lord if lord > 0 else stl_unassigned,
+                                 client.parties[c, slot_town_lord], c)
+        g.sent = []
+        g.run("coop_server_send_world_fiefs", 2)
+        deliver()
+        same()
+        tick()
+        g.parties[self.castle, "faction"] = ID_factions.fac_kingdom_5
+        g.parties[self.castle, slot_town_lord] = ID_troops.trp_knight_5_1
+        g.parties[first, slot_town_lord] = -1
+        packets = tick()
+        self.assertEqual([2], [pkt[1][0] for pkt in packets])
+        self.assertLessEqual(packets[0][2][0], 2)
+        same()
+        self.assertEqual([], tick())
+        # a kingdom falls: names and notes too
+        g.factions[ID_factions.fac_kingdom_4, slot_faction_state] = 99
+        g.parties[self.castle, "faction"] = ID_factions.fac_kingdom_3
+        self.assertIn(1, [pkt[1][0] for pkt in tick()])
+        same()
+        # more places than one event holds
+        for c in range(first, first + coop_map_changes_most + 1):
+            g.parties[c, slot_town_lord] = ID_troops.trp_knight_5_2
+        self.assertIn(1, [pkt[1][0] for pkt in tick()])
+        same()
+        for c in range(first, first + coop_map_changes_most):
+            g.parties[c, slot_town_lord] = ID_troops.trp_knight_5_3
+        packets = tick()
+        self.assertEqual([2], [pkt[1][0] for pkt in packets])
+        self.assertLessEqual(24 + sum(field[1] for field in packets[0]), 2047)
+        same()
+        # a new connection knows nothing yet
+        g.player_slots[2, slot_player_coop_map_seen] = 0
+        g.run("coop_server_send_map_changes", 2, 1234567)
+        self.assertEqual(0, g.values[reg0])
+
+    def test_map_broadcast_does_not_duplicate_the_periodic_world_state(self):
+        g = self.game
+        for name in ("coop_server_send_world_fiefs", "coop_server_send_world_state"):
+            g.stubs.pop(name, None)
+        g.now += 4000
+        g.run("coop_server_faction_tick")
+        for pl in (1, 2):
+            g.run("coop_server_send_world_fiefs", pl)
+        g.parties[self.castle, "faction"] = ID_factions.fac_kingdom_5
+        g.now += 4000
+        g.sent = []
+        g.run("coop_server_news_tick")
+        for pl in (1, 2):
+            self.assertEqual(1, sum(p == pl and ev == coop_ev_s2c_world_state for p, ev, pkt in g.sent))
+            self.assertEqual(1, sum(p == pl and ev == coop_ev_s2c_quest for p, ev, pkt in g.sent))
+        g.now += 4000
+        g.sent = []
+        g.run("coop_server_news_tick")
+        self.assertEqual([1, 2], [p for p, ev, pkt in g.sent if ev == coop_ev_s2c_world_state])
 
     def test_every_map_change_reaches_the_clients_once(self):
         game, sent = self.game, []
@@ -7067,7 +8094,7 @@ class ConquestTests(unittest.TestCase):
         game.factions[ID_factions.fac_kingdom_5, slot_faction_marshall] = ID_troops.trp_knight_5_1
         tick()
         tick()
-        self.assertEqual([1, 2, 1, 2], sent)
+        self.assertEqual([1, 2], sent) # v63: a marshal is a matter of coop_politics_tick
 
 
 from header_parties import ai_bhvr_attack_party, ai_bhvr_patrol_location
@@ -8934,6 +9961,63 @@ class PartySweepTests(unittest.TestCase):
         world.run("coop_party_sweep")
         self.assertNotIn(guard, world.active_parties)
         self.assertEqual(0, world.parties[me, slot_party_coop_beaten_party])
+
+    def test_a_herd_with_an_errand_is_not_eaten_by_another_quest(self):
+        from module_constants import spt_cattle_herd, slot_village_number_of_cattle
+        world, village = self.world, ID_parties.p_village_1
+        mine, free, far = 930, 931, 932
+        world.parties[village, slot_party_type] = spt_village
+        world.active_parties.update((village, mine, free, far))
+        for herd, n in ((mine, 9), (free, 4), (far, 9)):
+            world.parties[herd, slot_party_type] = spt_cattle_herd
+            world.members[herd] = [(ID_troops.trp_cattle, n)]
+        world.distances = defaultdict(int, {(far, village): 30})
+        world.parties[ID_parties.p_coop_player_00 + 1, slot_party_coop_owner_uid] = 5
+        world.stubs["coop_life_center"] = lambda party, quest, field: world.values.__setitem__(reg0, mine)
+        world.run("coop_herd_arrives", village, 6)
+        self.assertEqual(4, world.values[reg0])
+        self.assertEqual(4, world.parties[village, slot_village_number_of_cattle])
+        self.assertEqual((True, False, True), tuple(h in world.active_parties for h in (mine, free, far)))
+
+    def test_a_band_of_a_menu_fight_without_its_player_leaves_the_map(self):
+        world, me = self.world, ID_parties.p_coop_player_00
+        for band, owner, online in ((940, 0, 1), (941, 1, 0), (942, None, 0)):
+            world.active_parties.add(band); world.templates[band] = IDS["pt_looters"]; world.members[band] = [(ID_troops.trp_looter, 5)]
+            world.parties[band, slot_party_coop_mnu_gang] = 1
+            if owner is not None:
+                world.parties[me + owner, slot_party_coop_mnu_gang], world.parties[me + owner, slot_party_coop_player] = band, online
+        world.run("coop_party_sweep")
+        self.assertEqual([941, 942], sorted(world.removed))
+
+    def test_bandits_without_a_man_leave_the_map(self):
+        world, empty, held, full, duel = self.world, 920, 921, 922, 923
+        me = ID_parties.p_coop_player_00
+        for band in (empty, held, full, duel):
+            world.active_parties.add(band); world.templates[band] = IDS["pt_sea_raiders"]; world.members[band] = []
+        world.members[full] = [(ID_troops.trp_looter, 1)]
+        world.parties[me, slot_party_coop_interact_with], world.parties[held, slot_party_coop_interact_with] = held, me # somebody speaks to them
+        world.parties[duel, slot_party_coop_mnu_gang] = 1 # made for a fight of the menu, its player is here
+        world.parties[me, slot_party_coop_mnu_gang], world.parties[me, slot_party_coop_player] = duel, 1
+        world.run("coop_party_sweep")
+        self.assertEqual([empty], world.removed)
+
+    def test_wounded_bandits_and_the_band_of_an_old_rescue_leave_the_map(self):
+        world, hurt, half, rescue, fighting = self.world, 920, 921, 922, 923
+        wounded = {hurt: 7, half: 6}
+        for band in (hurt, half, rescue, fighting):
+            world.active_parties.add(band); world.templates[band] = IDS["pt_looters"]; world.members[band] = [(ID_troops.trp_looter, 7)]
+        for band in (rescue, fighting):
+            world.parties[band, slot_party_coop_rescue_center] = ID_parties.p_village_1 + 1
+        world.parties[fighting, slot_party_coop_battle] = 5
+        world.stubs["coop_server_fix_stale_battle"] = lambda *a: None
+        base = world.extra_op
+        def extra(code, args, get, put):
+            if code == op.party_stack_get_num_wounded: put(args[0], wounded.get(get(args[1]), 0)); return True
+            return base(code, args, get, put)
+        world.extra_op = extra
+        world.early_op = lambda code, args, get, put: extra(code, args, get, put) if code == op.party_stack_get_num_wounded else None
+        world.run("coop_party_sweep")
+        self.assertEqual([hurt, rescue], sorted(world.removed))
 
     def test_distant_one_way_and_self_battle_links_on_active_parties(self):
         world, band, lord = self.world, 920, 921
@@ -14763,7 +15847,7 @@ class V54Tests(unittest.TestCase):
     def test_native_st76_enabled_and_player_exclusions(self):
         import module_simple_triggers as mst
         self.assertNotIn(76, mst._COOP_SP_ONLY_ST)
-        self.assertEqual(62, coop_protocol_version)
+        self.assertEqual(65, coop_protocol_version)
         self.assertEqual(10000, coop_wound_far_dist)
         self.assertEqual(65, coop_touch_cm)
         self.assertEqual(200, coop_center_touch_cm)
@@ -15219,6 +16303,424 @@ class V60Archive(unittest.TestCase):
             w.factions[ID_factions.fac_kingdom_2, slot_faction_marshall] = t
         self.assertEqual(coop_ar_office, why(marshal))
 
+    def test_who_holds_a_friend_or_sits_before_walls_cannot_wait(self):
+        party = ID_parties.p_coop_player_03
+        def why(prepare):
+            world = self.world()
+            prepare(world)
+            world.run("coop_ar_check", party)
+            return world.values[reg0]
+        def holds(world):
+            other = ID_parties.p_coop_player_05
+            world.parties[other, slot_party_coop_peer_captured] = 10
+            world.parties[other, slot_party_coop_captive] = party + 1
+        self.assertEqual(coop_ar_captor, why(holds))
+        self.assertEqual(coop_ar_busy, why(lambda w: w.parties.__setitem__((ID_parties.p_castle_1, slot_center_is_besieged_by), party)))
+
+    def test_a_place_without_an_owner_never_goes_onto_a_sheet(self):
+        world = self.world()
+        moved = []
+        world.stubs["coop_ar_allowed"] = lambda: world.values.__setitem__(reg0, 1)
+        world.stubs["coop_ar_can"] = lambda: world.values.__setitem__(reg0, 1)
+        world.stubs["coop_ar_write"] = lambda party, paper: (moved.append(party - ID_parties.p_coop_player_00), world.values.__setitem__(reg0, 1))
+        world.stubs["coop_place_fresh"] = lambda party: None
+        for index in range(coop_max_players):
+            world.parties[ID_parties.p_coop_player_00 + index, slot_party_coop_left_no] = index
+        world.parties[ID_parties.p_coop_player_01, slot_party_coop_owner_uid] = 0
+        world.run("coop_ar_make_room", 5000)
+        self.assertEqual([2], moved)
+
+    def test_after_a_restart_those_who_were_connected_have_only_just_left(self):
+        world = self.world()
+        world.now = 7000
+        online, gone = ID_parties.p_coop_player_03, ID_parties.p_coop_player_04
+        world.values["$g_coop_left_no"] = 9
+        world.parties[online, slot_party_coop_player] = 2
+        world.parties[online, slot_party_coop_left_no] = 1
+        world.parties[gone, slot_party_coop_left_no] = 5
+        world.run("coop_ar_loaded")
+        self.assertGreater(world.parties[online, slot_party_coop_left_no], 9)
+        self.assertEqual(5, world.parties[gone, slot_party_coop_left_no])
+        world.parties[online, slot_party_coop_player] = 0
+        world.run("coop_ar_check", online)
+        self.assertEqual(coop_ar_just_left, world.values[reg0])
+        # and it has to run while the savegame still says who was connected
+        rows = _all_ops("coop_on_savegame_loaded")
+        called = [i for i, row in enumerate(rows) if row[:2] == (op.call_script, "script_coop_ar_loaded")]
+        forgot = [i for i, row in enumerate(rows) if row[0] == op.party_set_slot and row[2:] == (slot_party_coop_player, 0)]
+        self.assertTrue(called and forgot and called[0] < forgot[0])
+
+    def archive_world(self):
+        # enough of the engine for a whole character to go onto a sheet and come back
+        world = self.world()
+        base = world.extra_op
+        def extra(code, args, get, put):
+            a = args
+            if code in (op.str_store_troop_name, op.str_store_troop_name_plural): world.strings[a[0]] = "?"
+            elif code == op.str_store_troop_face_keys: world.strings[a[0]] = "0x0"
+            elif code in (op.troop_set_name, op.troop_set_plural_name, op.troop_set_face_keys, op.troop_set_type, op.troop_set_health,
+                          op.troop_set_attribute, op.troop_set_skill, op.troop_set_proficiency, op.troop_set_attribute_points,
+                          op.troop_set_skill_points, op.troop_set_proficiency_points, op.troop_clear_inventory, op.party_set_name,
+                          op.party_set_faction, op.party_set_ai_behavior, op.party_set_morale, op.party_set_position, op.party_set_banner_icon,
+                          op.party_wound_members, op.set_show_messages, op.disable_party, op.enable_party, op.faction_set_note_available,
+                          op.position_set_x, op.position_set_y, op.party_get_position): pass
+            elif code in (op.troop_get_type, op.store_troop_health, op.store_attribute_level, op.store_proficiency_level,
+                          op.troop_get_attribute_points, op.troop_get_skill_points, op.troop_get_proficiency_points, op.party_get_morale,
+                          op.party_get_banner_icon, op.position_get_x, op.position_get_y, op.party_stack_get_num_wounded,
+                          op.party_get_num_prisoner_stacks, op.store_troop_gold): put(a[0], 0)
+            elif code == op.store_skill_level: put(a[0], 0)
+            elif code == op.troop_get_inventory_capacity: put(a[0], 0)
+            elif code == op.troop_is_hero: return get(a[0]) >= ID_troops.trp_coop_player_00 and get(a[0]) < ID_troops.trp_coop_player_00 + coop_max_players
+            elif code == op.troop_get_xp: put(a[0], world.troop_xp[get(a[1])])
+            elif code == op.add_xp_to_troop:
+                amount, troop = get(a[0]), get(a[1])
+                if amount == coop_xp_wipe: world.troop_xp[troop] = 0
+                world.troop_xp[troop] += min(max(amount, 0), 29999)
+            elif code == op.troop_add_gold: pass
+            elif code == op.party_get_num_companion_stacks: put(a[0], len(world.members.get(get(a[1]), [])))
+            elif code == op.party_stack_get_troop_id: put(a[0], world.members[get(a[1])][get(a[2])][0])
+            elif code == op.party_stack_get_size: put(a[0], world.members[get(a[1])][get(a[2])][1])
+            elif code == op.party_clear: world.members[get(a[0])] = []
+            elif code in (op.party_add_leader, op.party_force_add_members, op.party_add_members):
+                rows = world.members.setdefault(get(a[0]), [])
+                row = (get(a[1]), get(a[2]) if len(a) > 2 else 1)
+                if code == op.party_add_leader: rows.insert(0, row)
+                else: rows.append(row)
+            elif code == op.set_relation: world.relations[get(a[0]), get(a[1])] = world.relations[get(a[1]), get(a[0])] = get(a[2])
+            elif code == op.check_quest_active: return get(a[0]) in world.active_quests
+            elif code == op.cancel_quest: world.active_quests.discard(get(a[0]))
+            elif code == op.start_quest: world.active_quests.add(get(a[0]))
+            else: return base(code, args, get, put)
+            return True
+        world.extra_op = extra
+        early = (op.party_get_banner_icon, op.party_set_ai_behavior, op.add_xp_to_troop, op.troop_set_type, op.troop_get_type,
+                 op.store_troop_health, op.troop_set_health, op.party_wound_members, op.party_stack_get_num_wounded,
+                 op.str_store_troop_face_keys, op.troop_set_face_keys, op.troop_get_inventory_capacity, op.troop_clear_inventory)
+        world.early_op = lambda code, args, get, put: extra(code, args, get, put) if code in early else None
+        for name in ("coop_server_log", "coop_player_named"):
+            world.stubs[name] = lambda *a: None
+        world.stubs["coop_ar_stack_xp"] = lambda *a: world.values.__setitem__(reg0, 0)
+        return world
+
+    def test_a_character_comes_back_to_another_place_with_his_wars_and_quests(self):
+        from module_constants import sfs_active, sfs_inactive, banner_scene_props_begin
+        world = self.archive_world()
+        old, new = ID_parties.p_coop_player_03, ID_parties.p_coop_player_07
+        me, he = ID_troops.trp_coop_player_03, ID_troops.trp_coop_player_07
+        foe_troop = ID_troops.trp_coop_player_05
+        own, foe, npc = ID_factions.fac_coop_kingdom_4, ID_factions.fac_coop_kingdom_6, ID_factions.fac_kingdom_2
+        sheet = ID_troops.trp_coop_archive_00
+        world.troops[me, slot_troop_coop_own_kingdom_fac] = own
+        world.troops[foe_troop, slot_troop_coop_own_kingdom_fac] = foe
+        for fac, troop in ((own, me), (foe, foe_troop)):
+            world.factions[fac, slot_faction_coop_owner_troop] = troop
+            world.factions[fac, slot_faction_state] = sfs_inactive # nobody here is a king
+        world.factions[npc, slot_faction_state] = sfs_active
+        for other in (foe, npc):
+            world.relations[own, other] = world.relations[other, own] = -40
+        quest = ID_quests.qst_deliver_message
+        world.active_quests.add(quest)
+        world.quests[quest, slot_quest_coop_owner] = me
+        world.quests[quest, slot_quest_giver_troop] = ID_troops.trp_knight_1_1
+        world.quests[quest, slot_quest_expiration_days] = 20
+        flag = IDS[banner_scene_props_begin] + 40
+        world.parties[old, slot_party_coop_banner_prop] = flag
+        world.parties[old, slot_party_coop_banner_selected] = 1
+        world.members[old] = [(ID_troops.trp_swadian_knight, 30), (me, 1)] # even if he stood elsewhere
+        world.troop_xp[me] = 40000000 # more than 600 parts of 29999
+
+        world.run("coop_ar_write", old, sheet)
+        self.assertEqual(flag, world.troops[sheet, slot_troop_coop_ar_banner])
+        self.assertEqual(1005, world.troops[sheet, slot_troop_coop_ar_foes + 5])
+        world.run("coop_place_fresh", old)
+        self.assertNotIn(quest, world.active_quests)
+        # the other player sits on another place by now, and somebody flies the same banner
+        world.parties[ID_parties.p_coop_player_05, slot_party_coop_owner_uid] = 8888
+        world.troops[foe_troop, slot_troop_coop_own_kingdom_fac] = ID_factions.fac_coop_kingdom_6
+        moved_party, moved_troop = ID_parties.p_coop_player_09, ID_troops.trp_coop_player_09
+        world.parties[moved_party, slot_party_coop_owner_uid] = 1005
+        world.troops[moved_troop, slot_troop_coop_own_kingdom_fac] = ID_factions.fac_coop_kingdom_10
+        world.factions[ID_factions.fac_coop_kingdom_10, slot_faction_coop_owner_troop] = moved_troop
+        world.parties[ID_parties.p_coop_player_01, slot_party_coop_banner_prop] = flag
+        world.parties[new, slot_party_coop_owner_uid] = 0
+        world.run("coop_place_fresh", new)
+        world.run("coop_ar_read", sheet, new)
+        self.assertEqual(1, world.values[reg0])
+
+        his = world.troops[he, slot_troop_coop_own_kingdom_fac]
+        self.assertEqual(-40, world.relations[his, ID_factions.fac_coop_kingdom_10]) # follows the player, not the number
+        self.assertEqual(0, world.relations.get((his, foe), 0))
+        self.assertEqual(-40, world.relations[his, npc])
+        self.assertEqual(he, world.members[new][0][0])
+        self.assertEqual(40000000, world.troop_xp[he])
+        self.assertEqual(IDS[banner_scene_props_begin] + 35, world.parties[new, slot_party_coop_banner_prop])
+        self.assertIn(quest, world.active_quests)
+        self.assertEqual((he, 20), (world.quests[quest, slot_quest_coop_owner], world.quests[quest, slot_quest_expiration_days]))
+
+    def quarry_world(self):
+        from module_constants import (slot_quest_target_party, slot_quest_current_state, slot_party_type, spt_bandit_lair)
+        world = self.archive_world()
+        party, me = ID_parties.p_coop_player_03, ID_troops.trp_coop_player_03
+        world.members[party] = [(me, 1)]
+        lair, herd, caravan = 501, 502, 503
+        world.active_parties.update((lair, herd))
+        world.parties[lair, slot_party_type] = spt_bandit_lair
+        quests = (("qst_destroy_bandit_lair", lair), ("qst_move_cattle_herd", herd), ("qst_escort_merchant_caravan", caravan))
+        for name, target in quests: # the caravan was already gone when he left
+            quest = getattr(ID_quests, name)
+            world.active_quests.add(quest)
+            world.quests[quest, slot_quest_coop_owner] = me
+            world.quests[quest, slot_quest_target_party] = target
+            world.quests[quest, slot_quest_expiration_days] = 20
+        return world, party, ID_troops.trp_coop_archive_00, lair, herd
+
+    def back(self, world, party, sheet):
+        world.run("coop_ar_read", sheet, party)
+        self.assertEqual(1, world.values[reg0])
+        return [name for name in ("qst_destroy_bandit_lair", "qst_move_cattle_herd", "qst_escort_merchant_caravan")
+                if getattr(ID_quests, name) in world.active_quests]
+
+    def test_a_quest_whose_quarry_stayed_on_the_map_runs_again(self):
+        world, party, sheet, lair, herd = self.quarry_world()
+        world.run("coop_ar_write", party, sheet)
+        world.run("coop_place_fresh", party)
+        self.assertEqual(["qst_destroy_bandit_lair", "qst_move_cattle_herd", "qst_escort_merchant_caravan"], self.back(world, party, sheet))
+
+    def test_a_quest_whose_quarry_vanished_while_he_waited_ends_without_a_price(self):
+        world, party, sheet, lair, herd = self.quarry_world()
+        world.run("coop_ar_write", party, sheet)
+        world.run("coop_place_fresh", party)
+        world.active_parties.discard(lair) # stormed by somebody else
+        world.parties[herd, slot_party_coop_ar_quarry] = 0 # the number belongs to another party by now
+        self.assertEqual(["qst_escort_merchant_caravan"], self.back(world, party, sheet)) # that one was so before he left
+        rec = slot_quest_coop_rec_begin + 3 * coop_quest_rec_size + slot_quest_coop_rec_state
+        for name in ("qst_destroy_bandit_lair", "qst_move_cattle_herd"):
+            self.assertEqual(coop_quest_none, world.quests[getattr(ID_quests, name), rec], name)
+
+    def test_a_paid_ransom_does_not_end_with_the_bandits_who_rode_home(self):
+        from module_constants import slot_quest_target_party, slot_quest_current_state
+        q = ID_quests.qst_kidnapped_girl
+        rec = slot_quest_coop_rec_begin + 3 * coop_quest_rec_size + slot_quest_coop_rec_state
+        for stage, runs in ((0, False), (1, False), (2, True), (3, True)):
+            w, party, sheet, lair, herd = self.quarry_world()
+            bandits = 504
+            w.active_parties.add(bandits)
+            w.active_quests.add(q)
+            w.quests[q, slot_quest_coop_owner] = ID_troops.trp_coop_player_03
+            w.quests[q, slot_quest_target_party] = bandits
+            w.quests[q, slot_quest_current_state] = stage
+            w.run("coop_ar_write", party, sheet)
+            w.run("coop_place_fresh", party)
+            w.active_parties.discard(bandits) # they reached their town, or somebody else caught them
+            self.back(w, party, sheet)
+            self.assertEqual(runs, q in w.active_quests, stage)
+            if not runs:
+                self.assertEqual(coop_quest_none, w.quests[q, rec], stage)
+
+    def test_second_archive_cannot_revive_a_quest_on_a_reused_party_number(self):
+        from module_constants import slot_quest_target_party
+        for replaced in (True, False):
+            w, party, sheet, lair, herd = self.quarry_world()
+            q = ID_quests.qst_move_cattle_herd
+            w.run("coop_ar_write", party, sheet)
+            w.run("coop_place_fresh", party)
+            if replaced:
+                w.active_parties.remove(herd)
+                for key in list(w.parties):
+                    if key[0] == herd:
+                        del w.parties[key]
+                w.active_parties.add(herd)
+            other = ID_troops.trp_coop_player_04
+            w.members[party + 1] = [(other, 1)]
+            w.active_quests.add(q)
+            w.quests[q, slot_quest_coop_owner] = other
+            w.quests[q, slot_quest_target_party] = herd
+            w.run("coop_ar_write", party + 1, sheet + 1)
+            w.run("coop_place_fresh", party + 1)
+            self.assertEqual(not replaced, "qst_move_cattle_herd" in self.back(w, party, sheet))
+            self.assertIn("qst_move_cattle_herd", self.back(w, party + 1, sheet + 1))
+
+    def test_a_lair_quest_on_an_old_sheet_does_not_run_without_its_lair(self):
+        world, party, sheet, lair, herd = self.quarry_world()
+        world.run("coop_ar_write", party, sheet)
+        world.troops[sheet, slot_troop_coop_ar_quarry] = 0 # written before v64
+        world.run("coop_place_fresh", party)
+        world.active_parties.discard(lair)
+        self.assertEqual(["qst_move_cattle_herd", "qst_escort_merchant_caravan"], self.back(world, party, sheet))
+
+    def test_an_old_sheet_hands_no_war_to_whoever_has_the_number_now(self):
+        from module_constants import sfs_active, sfs_inactive
+        world = self.archive_world()
+        party, me = ID_parties.p_coop_player_03, ID_troops.trp_coop_player_03
+        other = ID_troops.trp_coop_player_05
+        own, foe, npc = ID_factions.fac_coop_kingdom_4, ID_factions.fac_coop_kingdom_6, ID_factions.fac_kingdom_2
+        sheet = ID_troops.trp_coop_archive_00
+        world.troops[me, slot_troop_coop_own_kingdom_fac] = own
+        world.troops[other, slot_troop_coop_own_kingdom_fac] = foe
+        world.factions[own, slot_faction_coop_owner_troop] = me
+        world.factions[foe, slot_faction_coop_owner_troop] = other
+        world.factions[own, slot_faction_state] = sfs_inactive
+        world.factions[foe, slot_faction_state] = sfs_active # somebody else wears a crown with this number
+        world.factions[npc, slot_faction_state] = sfs_active
+        for fac in (foe, npc):
+            world.relations[own, fac] = world.relations[fac, own] = -40
+        world.members[party] = [(me, 1)]
+        world.run("coop_ar_write", party, sheet)
+        for number in range(coop_max_players):
+            world.troops[sheet, slot_troop_coop_ar_foes + number] = 0 # written before v64
+        world.run("coop_place_fresh", party)
+        world.run("coop_ar_read", sheet, party)
+        his = world.troops[me, slot_troop_coop_own_kingdom_fac]
+        self.assertEqual(0, world.relations.get((his, foe), 0))
+        self.assertEqual(-40, world.relations[his, npc])
+
+    def test_no_banner_is_flown_twice(self):
+        from module_coop_v60 import coop_own_banner
+        from module_constants import banner_scene_props_begin
+        world = self.archive_world()
+        party, troop = ID_parties.p_coop_player_03, ID_troops.trp_coop_player_03
+        first = IDS[banner_scene_props_begin]
+        old, home = first + 40, first + 15
+        SCRIPTS["banner_probe"] = [(op.assign, ":party", party), (op.assign, ":troop", troop)] + coop_own_banner(":party", ":troop", -1)
+        self.addCleanup(SCRIPTS.pop, "banner_probe")
+        def flag():
+            world.run("banner_probe")
+            return world.parties[party, slot_party_coop_banner_prop]
+        world.parties[party, slot_party_coop_banner_prop] = old
+        world.parties[party, slot_party_coop_banner_selected] = 1
+        self.assertEqual(old, flag())
+        self.assertEqual(1, world.parties[party, slot_party_coop_banner_selected])
+        world.parties[ID_parties.p_coop_player_01, slot_party_coop_banner_prop] = old
+        self.assertEqual(home, flag()) # the default of the place
+        world.parties[party, slot_party_coop_banner_prop] = old
+        world.parties[ID_parties.p_coop_player_05, slot_party_coop_banner_prop] = home
+        self.assertEqual(first, flag()) # that one is flown as well: the first free one
+        self.assertEqual(0, world.parties[party, slot_party_coop_banner_selected])
+        world.troops[ID_troops.trp_coop_archive_07, slot_troop_coop_ar_uid] = 77
+        world.troops[ID_troops.trp_coop_archive_07, slot_troop_coop_ar_banner] = first
+        self.assertEqual(first + 1, flag()) # somebody who waits has chosen the first
+        for name in ("coop_server_char_create", "coop_ar_read"):
+            self.assertIn((op.store_add, ":b_tries", ":b_count", 2), _all_ops(name), name)
+
+    def test_a_returning_character_does_not_get_a_banner_that_is_flown(self):
+        from module_constants import banner_scene_props_begin
+        world = self.archive_world()
+        party, me = ID_parties.p_coop_player_03, ID_troops.trp_coop_player_03
+        sheet, first = ID_troops.trp_coop_archive_00, IDS[banner_scene_props_begin]
+        world.members[party] = [(me, 1)]
+        world.parties[party, slot_party_coop_banner_prop] = first + 40
+        world.parties[party, slot_party_coop_banner_selected] = 1
+        world.run("coop_ar_write", party, sheet)
+        world.run("coop_place_fresh", party)
+        world.parties[ID_parties.p_coop_player_01, slot_party_coop_banner_prop] = first + 40
+        world.parties[ID_parties.p_coop_player_05, slot_party_coop_banner_prop] = first + 15 # the default of his place
+        world.run("coop_ar_read", sheet, party)
+        others = [world.parties[ID_parties.p_coop_player_00 + i, slot_party_coop_banner_prop] for i in range(coop_max_players) if i != 3]
+        self.assertNotIn(world.parties[party, slot_party_coop_banner_prop], others)
+
+    def test_more_experience_than_the_field_holds_reaches_the_client(self):
+        server, client = WorldHost(), Campaign()
+        actor = ID_troops.trp_coop_player_00
+        server.players[1] = client.players[1] = (1001, ID_parties.p_coop_player_00, actor)
+        client.is_server, client.local_player = False, 1
+        client.early_op = lambda code, args, get, put: (client.troop_xp.__setitem__(get(args[1]), client.troop_xp[get(args[1])] + min(get(args[0]), 29999)), True)[1] if code == op.add_xp_to_troop else None
+        server.stubs["coop_server_send_world_fiefs"] = lambda *a: None
+        for total in (40000000, 40500000):
+            server.troop_xp[actor], server.sent = total, []
+            server.run("coop_server_send_char_sync", 1)
+            self.assertEqual([coop_ev_s2c_big_xp, coop_ev_s2c_char_sync], [event for player, event, packet in server.sent])
+            for player, event, packet in server.sent:
+                client.message = iter(value for value, _ in packet)
+                client.run("coop_client_on_message", event)
+                self.assertTrue(all(value < 1 << bits for value, bits in packet if bits), packet)
+            self.assertEqual(total, client.troop_xp[actor])
+        server.troop_xp[actor], server.sent = 15999999, []
+        server.run("coop_server_send_char_sync", 1)
+        self.assertEqual([coop_ev_s2c_char_sync], [event for player, event, packet in server.sent])
+
+    def test_joining_does_not_ring_for_every_level(self):
+        server, actor = WorldHost(), ID_troops.trp_coop_player_00
+        server.stubs["coop_server_send_world_fiefs"] = lambda *a: None
+        for first, later in ((300000, 340000), (40000000, 40500000)):
+            client, done = Campaign(), []
+            server.players[1] = client.players[1] = (1001, ID_parties.p_coop_player_00, actor)
+            client.is_server, client.local_player = False, 1
+            def early(code, args, get, put):
+                if code == op.add_xp_to_troop:
+                    client.troop_xp[get(args[1])] += min(get(args[0]), 29999)
+                    done.append("xp")
+                    return True
+                if code == op.stop_all_sounds:
+                    done.append(("quiet", get(args[0])))
+                    return True
+            client.early_op = early
+            def sync(total):
+                server.troop_xp[actor], server.sent, done[:] = total, [], []
+                server.run("coop_server_send_char_sync", 1)
+                for player, event, packet in server.sent:
+                    client.message = iter(value for value, _ in packet)
+                    client.run("coop_client_on_message", event)
+                self.assertEqual(total, client.troop_xp[actor])
+                return done
+            self.assertEqual(("quiet", 1), sync(first)[-1])
+            self.assertEqual({"xp"}, set(sync(later))) # a real gain is heard as before
+
+    def test_big_experience_is_remembered_whole_and_a_wipe_is_still_followed(self):
+        from header_common import window_character
+        server, client = WorldHost(), Campaign()
+        actor = ID_troops.trp_coop_player_00
+        server.players[1] = client.players[1] = (1001, ID_parties.p_coop_player_00, actor)
+        client.is_server, client.local_player = False, 1
+        client.early_op = lambda code, args, get, put: (client.troop_xp.__setitem__(get(args[1]), client.troop_xp[get(args[1])] + min(get(args[0]), 29999)), True)[1] if code == op.add_xp_to_troop else None
+        server.stubs["coop_server_send_world_fiefs"] = lambda *a: None
+        def sync(total):
+            server.troop_xp[actor], server.sent = total, []
+            server.run("coop_server_send_char_sync", 1)
+            for player, event, packet in server.sent:
+                client.message = iter(value for value, _ in packet)
+                client.run("coop_client_on_message", event)
+        sync(20000000)
+        self.assertEqual((20000000, 20000000), (client.troop_xp[actor], client.troops[actor, slot_troop_coop_synced_xp]))
+        # an open character window: points not sent yet come first, else the window takes the new number and starts over
+        client.values["$nr_window"] = window_character
+        run, unsent, begun = client.run, [1], []
+        def window(name, *args):
+            if name == "coop_client_window_tick":
+                client.values[reg0] = unsent[0]
+                return True
+            if name == "nr_personal_begin":
+                begun.append(args[1])
+                return True
+            return run(name, *args)
+        client.run = window
+        sync(21000000)
+        self.assertEqual((20000000, []), (client.troop_xp[actor], begun))
+        unsent[0] = 0
+        sync(21000000)
+        self.assertEqual((21000000, 21000000), (client.troop_xp[actor], client.troops[actor, slot_troop_coop_synced_xp]))
+        self.assertEqual([window_character] * 2, begun) # after the big number and after the message itself
+        client.values["$nr_window"] = 0
+        sync(500) # the character was wiped: the remembered number still goes down
+        self.assertEqual(500, client.troops[actor, slot_troop_coop_synced_xp])
+
+    def test_the_service_of_a_fallen_kingdom_ends_for_the_troop_too(self):
+        from module_constants import sfs_active, sfs_defeated
+        world = self.archive_world()
+        party, troop = ID_parties.p_coop_player_03, ID_troops.trp_coop_player_03
+        lord, sheet = ID_factions.fac_kingdom_3, ID_troops.trp_coop_archive_00
+        world.troops[troop, slot_troop_coop_kingdom] = lord
+        world.troops[troop, slot_troop_coop_merc_end_day] = 99
+        world.parties[party, slot_party_coop_merc_faction] = lord
+        world.parties[party, slot_party_coop_merc_days] = 20
+        world.members[party] = [(troop, 1)]
+        world.factions[lord, slot_faction_state] = sfs_active
+        world.run("coop_ar_write", party, sheet)
+        world.run("coop_place_fresh", party)
+        world.factions[lord, slot_faction_state] = sfs_defeated
+        world.run("coop_ar_read", sheet, party)
+        self.assertEqual((0, 0, 0), (world.troops[troop, slot_troop_coop_kingdom], world.troops[troop, slot_troop_coop_merc_end_day],
+                                     world.parties[party, slot_party_coop_merc_faction]))
+
     def test_a_lost_connection_is_not_a_long_absence(self):
         world = self.world()
         party = ID_parties.p_coop_player_03
@@ -15334,6 +16836,73 @@ class V60Archive(unittest.TestCase):
         self.assertIn((op.neq, ":fac", ":own"), write_ops)
         self.assertIn((op.neq, ":fac", ":own"), _all_ops("coop_ar_read"))
 
+    def test_rapid_post_battle_prisoner_and_loot_claims_and_co_op_peers(self):
+        # Rapidly clicking Claim Prisoners then Claim Loot (or two peers claiming at the same ms) must not hit the 1.2s cooldown.
+        g = WorldHost()
+        g.stubs["coop_native_party_limit"] = lambda *a: g.values.__setitem__(reg0, 30)
+        g.stubs["coop_server_send_inventory"] = lambda *a: None
+        g.stubs["coop_server_send_party_sync"] = lambda *a: None
+        statuses = []
+        g.stubs["coop_server_market_result"] = lambda p, c, s: statuses.append((p, s))
+        base = g.extra_op
+        def extra(code, args, get, put):
+            if code == op.party_add_prisoners:
+                p, tr, n = get(args[0]), get(args[1]), get(args[2])
+                rows = g.prisoners.setdefault(p, [])
+                for i, (t0, c0) in enumerate(rows):
+                    if t0 == tr: rows[i] = (t0, c0 + n); return True
+                rows.append((tr, n)); return True
+            if code == op.party_get_num_prisoners:
+                put(args[0], sum(c for _, c in g.prisoners.get(get(args[1]), []))); return True
+            if code == op.party_get_num_companions:
+                put(args[0], sum(c for _, c in g.members.get(get(args[1]), []))); return True
+            if code == op.troop_get_inventory_capacity:
+                put(args[0], len(g.inventories[get(args[1])])); return True
+            return base(code, args, get, put)
+        g.extra_op = extra
+        g.now = 5000
+        g.values["$g_coop_economy_last_save_ms"] = 4990 # only 10ms ago (< 1200ms)
+        for player, idx, uid in ((1, 0, 901), (2, 1, 902)):
+            party, actor = ID_parties.p_coop_player_00 + idx, ID_troops.trp_coop_player_00 + idx
+            g.active_parties.add(party)
+            g.players[player] = (uid, party, actor)
+            g.player_slots[player, slot_player_coop_state] = coop_state_hello_ok
+            g.parties[party, slot_party_coop_player] = player + 1
+            g.parties[party, slot_party_coop_owner_uid] = uid
+            g.parties[party, slot_party_coop_char_created] = 1
+            g.parties[party, slot_party_coop_post_btl_ready] = 1
+            g.parties[party, slot_party_coop_battle_outcome] = coop_outcome_victory
+            g.parties[party, slot_party_coop_reward_bid] = 77
+            g.parties[party, slot_party_coop_reward_generation] = 3
+            g.parties[party, slot_party_coop_reward_scene_slot] = 1
+            g.skills[actor, ID_skills.skl_prisoner_management] = 2
+            g.members[party] = [(actor, 1)]
+            g.prisoners[party] = []
+            # Fill slots 0..98 so only slot 99 (Inventory Management 10, coop_inv_full_slots=100) is free for player 1
+            g.inventories[actor] = [[ID_items.itm_grain, 0, 1] for _ in range(100)]
+            g.inventories[actor][99] = [-1, 0, 0]
+            g.files["@coop_pb_%d" % uid] = {
+                "@bid": 77, "@generation": 3, "@scene_slot": 1,
+                "@lt_n": 1, "@lt_0_id": ID_items.itm_sword_medieval_a, "@lt_0_md": 0, "@lt_0_am": 0,
+                "@pr_n": 1, "@pr_0_t": ID_troops.trp_looter, "@pr_0_c": 3,
+                "@rs_n": 1, "@rs_0_t": ID_troops.trp_swadian_recruit, "@rs_0_c": 2,
+            }
+        # Player 1 claims prisoners, then 0ms later claims loot (into slot 99), then 0ms later repeats loot (must not duplicate)
+        for kind in (0, 1, 1):
+            g.message = iter((kind, 77, 3))
+            g.run("coop_server_battle_claim", 1)
+        # Player 2 claims loot and prisoners at the exact same timestamp (0ms later!)
+        for kind in (1, 0):
+            g.message = iter((kind, 77, 3))
+            g.run("coop_server_battle_claim", 2)
+        self.assertEqual([(1, coop_market_saved), (1, coop_market_saved), (1, coop_market_unavailable),
+                          (2, coop_market_saved), (2, coop_market_saved)], statuses)
+        for idx in (0, 1):
+            party, actor = ID_parties.p_coop_player_00 + idx, ID_troops.trp_coop_player_00 + idx
+            self.assertEqual(ID_items.itm_sword_medieval_a, g.inventories[actor][99][0])
+            self.assertEqual([(ID_troops.trp_looter, 3)], g.prisoners[party])
+            self.assertEqual(2, dict(g.members[party])[ID_troops.trp_swadian_recruit])
+
     def test_an_old_server_program_never_puts_anybody_away(self):
         world = EngineXp()
         world.patched = False
@@ -15366,6 +16935,84 @@ class V60Archive(unittest.TestCase):
         self.assertTrue(len(begins) == 1 and begins[0] < raises[0]) # before the answers about his childhood
 
 
+    def test_a_free_man_does_not_come_back_into_the_kingdom_of_his_old_place(self):
+        from module_constants import sfs_active, sfs_inactive
+        old, new = ID_parties.p_coop_player_03, ID_parties.p_coop_player_07
+        me, he, stranger = ID_troops.trp_coop_player_03, ID_troops.trp_coop_player_07, ID_troops.trp_coop_player_05
+        own, liege = ID_factions.fac_coop_kingdom_4, ID_factions.fac_coop_kingdom_6
+        sheet = ID_troops.trp_coop_archive_00
+
+        def back(serving):
+            world = self.archive_world()
+            world.troops[me, slot_troop_coop_own_kingdom_fac] = own
+            world.factions[own, slot_faction_coop_owner_troop] = me
+            world.factions[own, slot_faction_state] = sfs_inactive
+            world.troops[me, "faction"] = own
+            if serving:
+                world.troops[me, "faction"] = world.troops[me, slot_troop_coop_kingdom] = serving
+                world.parties[old, slot_party_coop_vassal_fac] = serving
+                world.factions[serving, slot_faction_state] = sfs_active
+                world.factions[serving, slot_faction_coop_owner_troop] = ID_troops.trp_coop_player_01
+            world.members[old] = [(me, 1)]
+            world.run("coop_ar_write", old, sheet)
+            world.run("coop_place_fresh", old)
+            # a stranger wears a crown under the number of his old place
+            world.factions[own, slot_faction_coop_owner_troop] = stranger
+            world.factions[own, slot_faction_state] = sfs_active
+            world.troops[stranger, slot_troop_coop_own_kingdom_fac] = own
+            world.run("coop_place_fresh", new)
+            world.run("coop_ar_read", sheet, new)
+            return world.troops[he, "faction"], world.troops[he, slot_troop_coop_own_kingdom_fac]
+
+        faction, his = back(0)
+        self.assertNotEqual(own, his)
+        self.assertEqual(his, faction)
+        self.assertEqual(liege, back(liege)[0]) # who serves a king comes back to him
+
+    def test_a_used_sheet_is_wiped_whole(self):
+        world, sheet = self.archive_world(), ID_troops.trp_coop_archive_00
+        slots = range(slot_troop_coop_ar_quarry, slot_troop_coop_ar_foes + coop_max_players)
+        for slot in slots:
+            world.troops[sheet, slot] = 7
+        world.run("coop_ar_free", sheet)
+        self.assertEqual([], [slot for slot in slots if world.troops[sheet, slot]])
+
+    def test_the_banner_is_not_asked_for_over_the_loot(self):
+        import itertools
+
+        def opened(loot_open, window):
+            world = self.world()
+            world.is_server, world.presentation = False, window
+
+            def extra(code, args, get, put, base=world.extra_op):
+                if code == op.multiplayer_cur_message_get_string:
+                    world.strings[args[0]] = next(world.message)
+                    return True
+                if code in (op.troop_set_name, op.troop_set_type, op.faction_set_note_available, op.party_set_banner_icon):
+                    return True
+                return base(code, args, get, put)
+            world.extra_op = extra
+            world.stubs["coop_profile_notes"] = lambda *a: None
+            world.values["$g_coop_my_party"] = ID_parties.p_coop_player_02
+            world.values["$g_coop_creating_char"] = 0
+            world.values["$g_coop_pb_open"] = loot_open
+            world.message = itertools.chain([2, "A"], itertools.repeat(0)) # place 2, no banner chosen yet
+            world.run("cf_coop_client_recv_profile")
+            return world.presentation
+
+        self.assertEqual("prsnt_banner_selection", opened(0, None))
+        self.assertIsNone(opened(1, None)) # the menu after the battle
+        self.assertEqual("prsnt_coop_table", opened(0, "prsnt_coop_table"))
+
+    def test_the_new_line_of_the_archive_is_in_the_list_of_translations(self):
+        import io, json
+        from module_coop_v60 import coop_v60_strings
+        with io.open(os.path.join(ROOT, "tools", "languages", "texts.json"), encoding="utf-8") as source:
+            texts = json.load(source)
+        entry = texts.get(dict(coop_v60_strings)["coop_v60_waiting"], {})
+        self.assertEqual(["cns", "de", "es", "fr", "pl", "ru"], sorted(entry))
+
+
 class V61MapSpeed(unittest.TestCase):
     def setUp(self):
         self.world = w = EngineXp()
@@ -15387,6 +17034,31 @@ class V61MapSpeed(unittest.TestCase):
             if code == op.set_campaign_time: clock[0] = get(args[0]); return True
             return base(code, args, get, put)
         w.extra_op = extra
+
+    def test_a_pause_does_not_make_every_party_of_the_save_longer(self):
+        # the engine keeps all slots below the highest one that was ever written, and saves them
+        w, before = self.world, set(self.world.parties)
+        for party in (900, 901):
+            w.active_parties.add(party)
+        held = []
+        def early(code, args, get, put):
+            if code in (op.position_get_x, op.position_get_y): put(args[0], 1234); return True
+            if code == op.party_set_position: held.append(get(args[0])); return True
+            if code in (op.party_get_position, op.init_position, op.position_set_x, op.position_set_y, op.set_fixed_point_multiplier): return True
+            if code == op.party_get_attached_to: put(args[0], -1); return True
+            return WorldHost.early_op(w, code, args, get, put)
+        w.early_op = early
+        for name in ("server_stall_look", "server_ipc_poll_tick", "server_telemetry_tick", "server_entry_poll", "server_enforce_party_locks",
+                     "guests_out", "travel_tick", "pace_tick", "trace_lock_reasons", "trace_tick_end"):
+            w.stubs["coop_" + name] = lambda *args: None
+        w.run("coop_pace_hold", 1)
+        for unused in range(3):
+            w.run("coop_server_realtime_tick")
+        w.run("coop_pace_hold", 0)
+        slots = [slot for party, slot in w.parties if party in (900, 901) and (party, slot) not in before and isinstance(slot, int)]
+        self.assertIn(slot_party_coop_pause_x, slots)
+        self.assertEqual({900, 901}, {900, 901} & set(held)) # they stand still as before
+        self.assertLess(max(slot for (party, slot), value in w.parties.items() if party in (900, 901) and isinstance(slot, int) and value), 130)
 
     def press(self, player, key):
         self.world.message = iter((6, coop_pace_first + key))

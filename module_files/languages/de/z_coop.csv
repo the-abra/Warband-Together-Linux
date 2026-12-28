@@ -3020,7 +3020,7 @@ str_coop_v41_pay_ransom|Ich zahle {reg10} Denar für die Freiheit von {s55}.
 str_coop_v41_ransom_request|{s53} bietet {reg10} Denar für die Freiheit von {s55}. Nehmt Ihr an?
 str_coop_v41_ransom_paid|{s55} ist frei. Das Lösegeld von {reg10} Denar wurde gezahlt.
 str_coop_v41_ransom_failed|Das Lösegeld konnte nicht gezahlt werden. Es floss kein Gold.
-str_coop_v41_manhunt|Er zieht sein Schwert! Verlasst das Gespräch und stellt Euch ihm über das Menü dieses Ortes.
+str_coop_v41_manhunt|Er zieht sein Schwert! Der Kampf beginnt, sobald Ihr das Gespräch verlasst.
 str_coop_v41_manhunt_won|Der Mörder liegt tot zu Euren Füßen. Der Lord, der Euch schickte, wird es gern hören.
 str_coop_v41_manhunt_lost|Als Ihr zu Euch kommt, ist der Mann fort, und niemand im Dorf hat gesehen, wohin.
 str_coop_v41_alley_won|Der Händler lässt die Waffe fallen und sinkt auf die Knie.
@@ -3203,7 +3203,7 @@ str_coop_v59_siege_heir|{s55} führt jetzt die Belagerung von {s56}.
 str_coop_v59_rides|(reitet mit {s1})
 str_coop_v59_goods|Lasst mich Eure Waren sehen.
 str_coop_v59_no_trade|Die Karawane handelt jetzt nicht mit Euch.
-str_coop_v60_waiting|Alle sechzehn Plätze dieser Welt sind belegt. Euer Charakter ist sicher und wartet auf Euch, versucht es später noch einmal.
+str_coop_v60_waiting|Euer Charakter ist sicher und wartet auf Euch, aber diese Welt hat gerade keinen Platz für ihn. Versucht es später noch einmal.
 str_coop_v61_runs|{s1} lässt die Karte mit {reg1}-facher Geschwindigkeit laufen.
 str_coop_v61_stops|{s1} hat die Karte angehalten.
 str_coop_v61_back|{s1} ist in einer Schlacht oder Szene, die Karte läuft wieder normal.

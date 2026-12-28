@@ -26,6 +26,15 @@
       <div class="opts">
         <label class="opt"><input type="checkbox" id="lan"><span><b data-t="lan_show"></b><small data-t="lan_note"></small></span></label>
         <label class="opt"><input type="checkbox" id="direct"><span><b data-t="direct"></b><small data-t="direct_note"></small></span></label>
+        <label class="opt"><input type="checkbox" id="voice"><span><b data-t="voice"></b><small data-t="voice_note"></small></span></label>
+        <div class="voice" id="voice-box" hidden>
+          <div class="voice-row"><label for="voice-key" data-t="voice_key"></label><button type="button" class="btn small" id="voice-key"></button><small id="voice-key-say"></small></div>
+          <div class="voice-row"><input type="checkbox" id="voice-hold"><label class="long" for="voice-hold" data-t="voice_hold"></label></div>
+          <div class="voice-row"><label for="voice-volume" data-t="voice_volume"></label><input type="range" id="voice-volume" min="10" max="200" step="10"><b id="voice-volume-v"></b></div>
+          <div class="voice-row"><button type="button" class="btn small" id="voice-test" data-t="voice_test"></button><small id="voice-say"></small></div>
+          <small class="voice-tip" data-t="voice_headset"></small>
+          <ul class="list" id="voice-people"></ul>
+        </div>
         <button type="button" class="bg-toggle" id="bg-toggle" aria-pressed="true"><i></i><span></span></button>
       </div>
     </details>

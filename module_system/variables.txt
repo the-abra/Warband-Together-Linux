@@ -1887,3 +1887,4 @@ g_coop_pace
 g_coop_pace_who
 g_coop_pace_told
 g_coop_st_go
+g_coop_nm_wait

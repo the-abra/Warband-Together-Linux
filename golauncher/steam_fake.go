@@ -37,3 +37,8 @@ func (s *fakeSteam) CloseSession(peer uint64) bool                      { return
 func (s *fakeSteam) Send(peer uint64, d []byte, ch int, rel bool) int   { return 1 }
 func (s *fakeSteam) Receive(ch, max int) []NetMsg                       { return nil }
 func (s *fakeSteam) SetHandlers(a func(uint64), b func(uint64, uint64)) {}
+func (s *fakeSteam) NameOf(uint64) string                               { return "Diablo" }
+func (s *fakeSteam) VoiceStart() bool                                   { return false }
+func (s *fakeSteam) VoiceStop()                                         {}
+func (s *fakeSteam) VoiceRead() []byte                                  { return nil }
+func (s *fakeSteam) VoiceDecode([]byte) []int16                         { return nil }

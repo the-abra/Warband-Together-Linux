@@ -70,6 +70,21 @@ func (s *sendStats) line(steam Steam, peer uint64) string {
 		s.sent.Load(), s.rejected.Load(), s.lastError.Load(), s.large.Load(), s.bytes.Load()>>10, s.peakBytes.Swap(0)>>10)
 }
 
+// every calls do until stop closes. The report lines are written this way: a log file on a slow disk must
+// not hold back the packet loop of the tunnel.
+func every(interval time.Duration, stop <-chan struct{}, do func()) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+			do()
+		}
+	}
+}
+
 // AUTH carries the protocol version first, so a mismatch is named instead of timing out.
 func authMessage(password, compatibility, room string, attempt uint64) []byte {
 	return fmt.Appendf(nil, "AUTH:%s\n%s\n%s\n%016x\n%s", versionTag, compatibility, room, attempt, password)
@@ -142,6 +157,7 @@ type HostTunnel struct {
 	// member reports whether a Steam user is in the room; nil accepts everyone (tests).
 	member  func(uint64) bool
 	timeout time.Duration
+	perf    time.Duration // how often the report lines are written
 	// Odd = the world is running, even = its server is restarting. Only grows, so guests
 	// can tell a repeated or late message from a new state.
 	world atomic.Int64
@@ -169,7 +185,7 @@ type passFailures struct {
 
 func NewHostTunnel(s Steam, port int, password string, extra []int, log func(string)) *HostTunnel {
 	t := &HostTunnel{steam: s, chans: buildChannelMap(port, extra), password: password, log: log,
-		timeout: peerTimeout, authorized: map[uint64]bool{}, known: map[uint64]uint64{}, retired: map[uint64]map[uint64]bool{}, seen: map[uint64]time.Time{}, requests: map[uint64]time.Time{},
+		timeout: peerTimeout, perf: perfEvery, authorized: map[uint64]bool{}, known: map[uint64]uint64{}, retired: map[uint64]map[uint64]bool{}, seen: map[uint64]time.Time{}, requests: map[uint64]time.Time{},
 		stats: map[uint64]*sendStats{}, badPass: map[uint64]*passFailures{}, conns: map[hostKey]*hostConn{}}
 	t.world.Store(1)
 	return t
@@ -204,6 +220,11 @@ func (t *HostTunnel) Start() {
 	t.stop = make(chan struct{})
 	t.done = make(chan struct{})
 	go t.loop()
+	t.readers.Add(1)
+	go func() {
+		defer t.readers.Done()
+		every(t.perf, t.stop, t.logPerf)
+	}()
 	pw := "YOK"
 	if t.password != "" {
 		pw = "VAR"

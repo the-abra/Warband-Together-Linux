@@ -361,5 +361,32 @@ v54'ün baştan okunması. v54 yayınlanmadığı için protokol 54 kaldı. v54 
 - v60 karakter arşivi güvenliği: arşiv okunmadan önce yapı ve sürüm ön doğrulaması (`_archive_layout`) yapılır; okuma başarısız olursa arşivdeki kopya asla silinmez ve yuva temizlenerek geri alınır.
 - Arşiv iç işletme doğrulayıcısındaki (`_archive_list`) bozuk kayıt başa sarma ve 60.000 turluk kısır döngü hatası giderildi.
 - Arşivlenen oyuncunun yalnızca NPC krallıklarıyla değil diğer oyuncu krallıklarıyla da savaş/barış ilişkisi korunur (`kingdoms_end` + `(neq, ":fac", ":own")`).
+- Savaş sonu hızlı esir/ganimet alma (`coop_server_battle_claim`, `coop_table_take_spoils`): art arda tıklamada veya iki oyuncunun aynı anda almasında 1,2 sn küresel bekleme reddi kaldırıldı; Envanter Yönetimi 10 yuvaları (`96–99`) ganimet alımına açıldı.
 - Başlatıcı Dünya Kur özet kutusuna harita hızı, hızı değiştiren, başlangıç rolü ve 16+ oyuncu kuralları eklendi.
 - Protokol 62 (`testBuild=""`, hilesiz kamu Atölye sürümü). v53–v61d kayıt düzeniyle uyumludur (`variables.txt` sırası korundu).
+
+## v63 (2026-12-27, Steam Atölye yayını)
+
+- Köy büyüğü ve lonca ustasıyla menüden konuşma yeniden çalışır (kapanma, donma ve haritaya atılma yok), görev oradan alınabilir.
+- Sığır ve gece haydutu görevleri her oyuncu için ayrı sayılır.
+- Sarhoş ve gergin adam dövüşleri konuşma biter bitmez başlar.
+- Birlik penceresi erken kapanınca askerler artık kaybolmaz. Haftalık bütçe ve takılı kalan haydut birlikleri düzeltildi.
+- Misafirlerde daha az kısa donma: krallık haberleri tek seferde değil, satır satır gider (`coop_politics_tick`).
+- Protokol 63. Herkes güncellemeli.
+
+## v64 (2026-12-28, Steam Atölye yayını)
+
+- Odaya katılırken ve savaştan dönerken veri küçük parçalar hâlinde gelir: önce birlik, envanter ve karakter, sonra harita, ardından görevler.
+- Durdurulmuş oyuna katılan da görevleri ve dünya haberlerini alır.
+- 16'dan fazla oyunculu dünyalarda arşivden dönüş: görevler, krallık ilişkileri ve sancak düzeltmeleri.
+- 16 milyonun üstündeki tecrübe korunur (olay 152).
+- Protokol 64. Herkes güncellemeli.
+
+## v65 (2026-12-28, Steam Atölye yayını)
+
+- Sahnelerde sesli konuşma (deneme, varsayılan kapalı: başlatıcı > Ayarlar): savaş, han, kale, köy ve şehirde yakındakiler duyar, uzaklaştıkça ses kısılır. Mikrofon seçilen tuşla (varsayılan F11) açılıp kapanır. Haritada yoktur. Ses, Steam bağlantısı üzerinden başlatıcıdan başlatıcıya gider (`golauncher/voice.go`, `module_files/lua/main.lua`).
+- Köydeki haydutlara saldıran iki oyuncu artık tek savaşta dövüşür; köylüler düşman tarafta durmaz.
+- Yanında bilgisayarın yönettiği müttefikler varken oyuncu kendi adamlarına yeniden emir verebilir.
+- Misafirlere daha az harita verisi: yer el değiştirince yalnız değişen yerler gider.
+- Katılırken çalan tecrübe sesleri susturuldu.
+- Protokol 65. Herkes güncellemeli.

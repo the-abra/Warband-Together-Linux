@@ -61,6 +61,11 @@ func (a *App) LaunchGame() string {
 	if err := setClientHostKey(a.root, key); err != nil {
 		a.logf("[EV] Ev sahibi numarasi yazilamadi: %v", err) // the first character of the world stays the host
 	}
+	voiceNumber := newHostKey()
+	if err := setClientNumber(a.root, "voice_key", voiceNumber); err != nil {
+		a.logf("[SES] Ses numarasi yazilamadi: %v", err) // everything but the voice works
+		voiceNumber = 0
+	}
 	cursor := newClientLogCursor(clientMetricPath(a.root))
 	started := time.Now()
 	cmd, err := startGameProcess(a.path(clientExe), args, a.root)
@@ -71,7 +76,7 @@ func (a *App) LaunchGame() string {
 	}
 	ph := newProcHandle(cmd)
 	a.mu.Lock()
-	a.gameCmd = ph
+	a.gameCmd, a.voiceNumber = ph, uint32(voiceNumber)
 	a.metricGame++
 	game, run, attempt, role := a.metricGame, a.metricRun, a.metricAttempt, a.diagnosticRole
 	sessionStart := a.metricStart

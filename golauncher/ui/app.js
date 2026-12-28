@@ -8,6 +8,15 @@ let lastErr = 0;
 let errInit = false;
 let modalOpen = false;
 // The moving background is a matter of taste and of this PC, so it is kept here and not in the settings of the game.
+// Names of keys that write no letter. The number is the one Windows uses, a browser knows it as keyCode.
+const VOICE_KEYS = { 4: "Mouse 3", 5: "Mouse 4", 6: "Mouse 5", 8: "Backspace", 9: "Tab", 16: "Shift", 17: "Ctrl", 18: "Alt", 19: "Pause", 20: "Caps Lock", 32: "Space", 33: "Page Up", 34: "Page Down", 35: "End", 36: "Home", 37: "\u2190", 38: "\u2191", 39: "\u2192", 40: "\u2193", 44: "Print", 45: "Insert", 46: "Delete", 93: "Menu", 106: "Num *", 107: "Num +", 109: "Num -", 110: "Num .", 111: "Num /", 144: "Num Lock", 145: "Scroll Lock" };
+let voiceWaits = false; // for the key he wants
+function voiceKeyName(code, letter) {
+  if (code >= 112 && code <= 135) return "F" + (code - 111);
+  if (code >= 96 && code <= 105) return "Num " + (code - 96);
+  return VOICE_KEYS[code] || ((letter || "").length === 1 && letter.trim() ? letter.toLocaleUpperCase() : "Key " + code);
+}
+const voiceKeyShared = (code) => !((code >= 122 && code <= 135) || [5, 6, 19, 33, 34, 35, 36, 45, 46, 93, 145].includes(code));
 let bgMove = !matchMedia("(prefers-reduced-motion: reduce)").matches;
 try { const v = localStorage.getItem("bg"); if (v) bgMove = v === "move"; } catch (e) { /* no storage */ }
 
@@ -139,12 +148,33 @@ function renderRooms() {
   $("btn-refresh").disabled = st.busy || !st.steam_ready;
 }
 
+function renderVoice() {
+  const v = st.voice || {};
+  $("voice").checked = !!v.on;
+  $("voice-box").hidden = !v.on;
+  if (!v.on) return;
+  const m = /^vk(\d+):(.*)$/.exec(v.key || "") || [];
+  $("voice-key").textContent = voiceWaits ? t("voice_key_press") : m[2] || "";
+  $("voice-key-say").textContent = !voiceWaits && m[1] && voiceKeyShared(+m[1]) ? t("voice_key_used") : "";
+  $("voice-hold").checked = !!v.hold;
+  const vol = $("voice-volume");
+  if (document.activeElement !== vol) vol.value = v.volume;
+  $("voice-volume-v").textContent = vol.value + "%";
+  $("voice-test").disabled = !st.steam_ready || !!v.test;
+  $("voice-say").textContent = v.test === "rec" ? t("voice_test_rec") : v.test === "play" ? t("voice_test_play") : v.no_mic ? t("voice_no_mic") : v.no_sound ? t("voice_no_sound")
+    : v.scene ? (v.mic ? t("voice_mic_on", { n: v.hearers }) : t("voice_mic_off")) : v.result ? t("voice_test_" + v.result) : st.game ? t("voice_idle") : "";
+  const html = (v.people || []).map((p) => `<li><span class="nm${p.talking ? " talking" : ""}">${esc(p.name)}</span><button type="button" class="btn small" data-mute="${p.id}" data-on="${p.muted ? "" : "1"}">${esc(t(p.muted ? "voice_unmute" : "voice_mute"))}</button></li>`).join("");
+  const el = $("voice-people");
+  if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
+}
+
 function render() {
   if (!st) return;
   applyTexts();
   $("lang").value = st.lang;
   $("direct").checked = !!st.direct;
   $("lan").checked = !!st.lan;
+  renderVoice();
 
   const ps = $("pill-steam");
   ps.className = "pill " + (st.steam_ready ? "ok" : st.steam_error ? "err" : "warn");
@@ -247,6 +277,22 @@ function bind() {
   $("bg-toggle").onclick = () => { bgMove = !bgMove; try { localStorage.setItem("bg", bgMove ? "move" : "still"); } catch (e) { /* no storage */ } render(); };
   $("direct").onchange = (e) => { st.direct = e.target.checked; api("direct", { on: e.target.checked }); };
   $("lan").onchange = (e) => { st.lan = e.target.checked; api("lan", { on: e.target.checked }); };
+  const setVoice = (key) => { st.voice = Object.assign({}, st.voice, { on: $("voice").checked, key: typeof key === "string" ? key : st.voice.key, hold: $("voice-hold").checked, volume: +$("voice-volume").value || 100 }); renderVoice(); return api("voice", { on: st.voice.on, key: st.voice.key, hold: st.voice.hold, volume: st.voice.volume }); };
+  $("voice").onchange = $("voice-hold").onchange = $("voice-volume").onchange = () => setVoice();
+  $("voice-key").onclick = () => { if (!voiceWaits) { voiceWaits = true; $("voice-key").blur(); renderVoice(); } };
+  const takeKey = (e, code, letter) => {
+    if (!voiceWaits) return;
+    e.preventDefault(); e.stopPropagation();
+    if ([13, 91, 92, 229, 0].includes(code)) return; // these cannot be used
+    voiceWaits = false;
+    if (code === 27) renderVoice(); else setVoice("vk" + code + ":" + voiceKeyName(code, letter));
+  };
+  window.addEventListener("keydown", (e) => takeKey(e, e.keyCode, e.key), true);
+  window.addEventListener("mousedown", (e) => { if (e.button === 1 || e.button > 2) takeKey(e, e.button === 1 ? 4 : e.button + 2); else if (voiceWaits && !e.target.closest("#voice-key")) { voiceWaits = false; renderVoice(); } }, true);
+  window.addEventListener("mouseup", (e) => { if (e.button > 2) e.preventDefault(); }, true); // not one page back
+  $("voice-volume").oninput = (e) => { $("voice-volume-v").textContent = e.target.value + "%"; };
+  $("voice-test").onclick = () => { st.voice.test = "rec"; renderVoice(); api("voice/test"); };
+  $("voice-people").onclick = (e) => { const b = e.target.closest("[data-mute]"); if (b) api("voice/mute", { id: b.dataset.mute, on: !!b.dataset.on }); };
   $("btn-lan").onclick = () => { st.lan_busy = true; render(); api("lan/search"); };
   $("go-host").onclick = () => { view = "host"; render(); };
   $("go-join").onclick = () => { view = "join"; render(); api("refresh"); };
@@ -266,7 +312,7 @@ function bind() {
   };
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#reports summary")) $("reports").open = false;
-    if (!e.target.closest("#settings")) $("settings").open = false;
+    if (!e.target.closest("#settings") && e.target.isConnected) $("settings").open = false;
   });
   $("toggle-log").onclick = () => { $("log").hidden = !$("log").hidden; render(); };
 

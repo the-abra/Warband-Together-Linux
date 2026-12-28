@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -98,15 +99,19 @@ func campaignTickHelper(pid uint32) error {
 		}
 		return events
 	}
-	tick, save, pause, resume := command("wtick"), command("wsave"), command("wpause"), command("wresume")
+	tick, save, pause, resume := command("w"), command("wsave"), command("wpause"), command("wresume")
 	request := saveRequestFile(int(pid))
 	pauseReq := pauseRequestFile(int(pid))
 	resumeReq := resumeRequestFile(int(pid))
 	os.Remove(request) // of an older process with the same number
 	os.Remove(pauseReq)
 	os.Remove(resumeReq)
+	// A ticker drops the beats it missed, so a late round is never followed by a burst of commands.
+	pace := time.NewTicker(25 * time.Millisecond)
+	defer pace.Stop()
 	for {
-		status, err := syscall.WaitForSingleObject(campaign, 50)
+		<-pace.C
+		status, err := syscall.WaitForSingleObject(campaign, 0)
 		if err != nil {
 			return err
 		}

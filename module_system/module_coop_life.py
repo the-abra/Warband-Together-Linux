@@ -46,6 +46,14 @@ def _find(blocks, *marks):
   return found[0]
 
 
+_MOVE_HERD = (quest_get_slot, ":target_party", "qst_move_cattle_herd", slot_quest_target_party)
+
+
+def _both(*blocks):
+  """Several pieces of work in one row. None of them stops the next."""
+  return [o for block in blocks for o in [(try_begin,)] + _clean(block) + [(try_end,)]]
+
+
 _SKIP = (multiplayer_is_campaign, multiplayer_is_server, map_free)
 
 
@@ -109,7 +117,13 @@ def life_blocks():
     (24, _own_companions(_without(_ops(_find(timed, (assign, "$npc_to_rejoin_party", ":npc"))),
                                   (neg|troop_slot_ge, ":npc", slot_troop_coop_owner_uid, 1)))),
     # Quests that go on on the map.
-    (FAST, _find(timed, active("qst_incriminate_loyal_commander"))),
+    # v63: the herds with it, each player has his own errand. (One row, so that no script changes its number.)
+    (FAST, _both(_find(timed, active("qst_incriminate_loyal_commander")),
+                 _find(simple, active("qst_move_cattle_herd"), _MOVE_HERD),
+                 [o if tuple(o)[:2] != (call_script, "script_remove_cattles_if_herd_is_close_to_party") else (call_script, "script_coop_herd_arrives") + tuple(o)[2:]
+                  for o in _ops(_find(simple, active("qst_deliver_cattle"), active("qst_deliver_cattle_to_army")))],
+                 [active("qst_move_cattle_herd"), (neg|check_quest_succeeded, "qst_move_cattle_herd"), (neg|check_quest_failed, "qst_move_cattle_herd"),
+                  _MOVE_HERD, (neg|party_is_active, ":target_party"), (call_script, "script_fail_quest", "qst_move_cattle_herd")])),
     (FAST, _find(timed, active("qst_bring_back_runaway_serfs"), (ge, ":sum_removed", 3))),
     (FAST, _find(timed, active("qst_follow_spy"), (assign, ":abort_meeting", 0))),
     (FAST, _find(timed, active("qst_escort_merchant_caravan"), (eq, "$escort_merchant_caravan_mode", 1))),
@@ -130,10 +144,22 @@ def life_blocks():
          (try_begin), active("qst_wed_betrothed_female"), (quest_get_slot, ":groom", "qst_wed_betrothed_female", slot_quest_giver_troop), (try_end),
          (party_set_slot, "p_main_party", slot_party_coop_wed_with, ":groom")]),
     # The throne of his claimant is gone without him.
-    (24, [active("qst_rebel_against_kingdom"), (le, "$supported_pretender", 0),
+    (24, _both([active("qst_rebel_against_kingdom"), (le, "$supported_pretender", 0),
           (quest_get_slot, ":claimant", "qst_rebel_against_kingdom", slot_quest_giver_troop),
           (neg|troop_slot_eq, ":claimant", slot_troop_occupation, slto_kingdom_hero),
-          (call_script, "script_abort_quest", "qst_rebel_against_kingdom", 0)]),
+          (call_script, "script_abort_quest", "qst_rebel_against_kingdom", 0)],
+      # v63: the thieves he was asked to beat come back every night until it is done, for every player who was asked.
+      [active("qst_deal_with_night_bandits"), (neg|check_quest_succeeded, "qst_deal_with_night_bandits"),
+       (quest_get_slot, ":town", "qst_deal_with_night_bandits", slot_quest_target_center),
+       (is_between, ":town", centers_begin, centers_end), (party_slot_eq, ":town", slot_center_has_bandits, 0),
+       (party_set_slot, ":town", slot_center_has_bandits, "trp_bandit")],
+      # Peace: nobody can take prisoners from that kingdom any more. Native looks at the kingdom of its one player.
+      *[[active(q), (neg|check_quest_succeeded, q), (quest_get_slot, ":foe", q, slot_quest_target_faction),
+         (is_between, ":foe", kingdoms_begin, kingdoms_end),
+         (quest_get_slot, ":giver", q, slot_quest_giver_troop), (is_between, ":giver", active_npcs_begin, active_npcs_end),
+         (store_troop_faction, ":own", ":giver"), (is_between, ":own", kingdoms_begin, kingdoms_end),
+         (store_relation, ":relation", ":own", ":foe"), (ge, ":relation", 0),
+         (call_script, "script_cancel_quest", q)] for q in ("qst_capture_prisoners", "qst_capture_enemy_hero")])),
     # The lady is home: she speaks to him once.
     (1, [active("qst_escort_lady"), (quest_get_slot, ":goal", "qst_escort_lady", slot_quest_target_center),
          (store_distance_to_party_from_party, ":left", "p_main_party", ":goal"), (le, ":left", 2),
@@ -297,6 +323,7 @@ def silence_simple(simple_triggers):
   for t in simple_triggers:
     for marks in (((gt, "$g_prisoner_recruit_size", 0), (is_currently_night,)),
                   ((check_quest_active, "qst_scout_waypoints"), (assign, "$qst_scout_waypoints_wp_1_visited", 1)),
+                  (_MOVE_HERD,), ((check_quest_active, "qst_deliver_cattle"), (check_quest_active, "qst_deliver_cattle_to_army")),
                   ((assign, ":longest_time_without_visit", 120),)):
       _mute(t[1], marks)
 

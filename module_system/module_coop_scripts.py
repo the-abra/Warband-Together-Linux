@@ -16,8 +16,9 @@ from header_music import *
 from header_map_icons import *
 from module_constants import *
 from module_game_menus import coop_native_begin_adventuring
-from module_coop_v60 import coop_add_xp
+from module_coop_v60 import coop_add_xp, coop_own_banner
 from module_coop_party import coop_garrison_sync
+from module_coop_conquest import coop_fief_mix
 from module_coop_v46 import own_words
 
 # Native updates only p_main_party. Mirror its normal travel icons on the matching
@@ -310,6 +311,7 @@ coop_scripts = [
       (try_end),
       # Kayitta "bagli" kalmis oyuncu partileri: sunucu yeni acildi, henuz kimse bagli degil.
       # (Bu is HAZIR tikinde yapilmaz: kayittan acilista oyuncu HAZIR'dan once baglanabiliyor.)
+      (call_script, "script_coop_ar_loaded"), # v60: before the loop below forgets who was connected
       (store_add, ":end", "p_coop_player_00", coop_max_players),
       (try_for_range, ":p", "p_coop_player_00", ":end"),
         (call_script, "script_coop_server_map_interact_end", ":p", 0),
@@ -375,7 +377,6 @@ coop_scripts = [
       (call_script, "script_coop_server_init_diplomacy", 0),
       (call_script, "script_coop_save_loaded"),
       (call_script, "script_coop_world_loaded"),
-      (call_script, "script_coop_ar_loaded"), # v60
       (assign, reg1, ":savegame_no"),
       (store_current_hours, reg2),
       (store_application_time, reg3),
@@ -738,6 +739,11 @@ coop_scripts = [
         (store_application_time, ":join_ms"),
         (player_set_slot, ":player_no", slot_player_coop_state, coop_state_joined),
         (player_set_slot, ":player_no", slot_player_coop_quest_ready, 0),
+        (player_set_slot, ":player_no", slot_player_coop_politics, 0),
+        (player_set_slot, ":player_no", slot_player_coop_map_due_ms, 0),
+        (player_set_slot, ":player_no", slot_player_coop_quest_more_ms, 0),
+        (player_set_slot, ":player_no", slot_player_coop_map_seen, 0),
+        (player_set_slot, ":player_no", slot_player_coop_world_sent_ms, 0),
         (player_set_slot, ":player_no", slot_player_coop_join_ms, ":join_ms"),
         (player_set_slot, ":player_no", slot_player_coop_link_pending, 0),
         (player_set_slot, ":player_no", slot_player_coop_market_center, 0),
@@ -827,6 +833,10 @@ coop_scripts = [
       (call_script, "script_coop_link_log", 124, ":player_no", -1, 0, 0, 0, ":in_battle"),
       (player_set_slot, ":player_no", slot_player_coop_link_pending, 0),
       (player_set_slot, ":player_no", slot_player_coop_state, coop_state_none),
+      (player_set_slot, ":player_no", slot_player_coop_map_due_ms, 0),
+      (player_set_slot, ":player_no", slot_player_coop_quest_more_ms, 0),
+      (player_set_slot, ":player_no", slot_player_coop_map_seen, 0),
+      (player_set_slot, ":player_no", slot_player_coop_world_sent_ms, 0),
       (call_script, "script_coop_save_player_left"),
       (player_set_slot, ":player_no", slot_player_coop_join_ms, 0),
       (player_set_slot, ":player_no", slot_player_coop_entry_retry_ms, 0),
@@ -922,6 +932,17 @@ coop_scripts = [
           (call_script, "script_coop_link_log", 122, ":player_no", -1, 0, 0, 0, 0),
           (str_store_string, s60, "@[COOP-ENTRY] hello_ok"),
           (call_script, "script_coop_server_log"),
+          # Everything at once did not fit into the packets: the engine then shows nothing until the whole queue is over.
+          # His party, pack, character and the loot of the battle go now; the whole map one pause later, the quests two.
+          (player_get_ping, ":pause", ":player_no"),
+          (val_clamp, ":pause", 0, 501),
+          (val_mul, ":pause", 3),
+          (val_add, ":pause", 400),
+          (store_application_time, ":due"),
+          (val_add, ":due", ":pause"),
+          (player_set_slot, ":player_no", slot_player_coop_map_due_ms, ":due"),
+          (val_add, ":due", ":pause"),
+          (player_set_slot, ":player_no", slot_player_coop_world_state_ms, ":due"), # quests and the news of the world
           (call_script, "script_coop_server_send_party_sync", ":player_no"),
           (player_get_troop_id, ":own_troop", ":player_no"),
           (call_script, "script_coop_server_send_inventory", ":player_no", ":own_troop"),
@@ -1607,6 +1628,22 @@ coop_scripts = [
         (eq, ":event_no", coop_ev_s2c_travel), # v57
         (call_script, "script_coop_client_travel"),
       (else_try),
+        (eq, ":event_no", coop_ev_s2c_big_xp), # v64
+        (assign, ":unsent", 0),
+        (try_begin),
+          (eq, "$nr_window", window_character),
+          (call_script, "script_coop_client_window_tick"),
+          (assign, ":unsent", reg0),
+        (try_end),
+        (eq, ":unsent", 0), # as below: what was just sent is answered first
+        (call_script, "script_coop_client_big_xp"),
+        (try_begin),
+          (eq, "$nr_window", window_character),
+          (multiplayer_get_my_player, ":me"),
+          (player_get_troop_id, ":my_troop", ":me"),
+          (call_script, "script_nr_personal_begin", ":my_troop", window_character),
+        (try_end),
+      (else_try),
         (eq, ":event_no", coop_ev_s2c_char_sync),
         (assign, ":unsent", 0),
         (try_begin),
@@ -2059,7 +2096,8 @@ coop_scripts = [
       (str_store_trim, s1, s0),
       (try_begin),
         (eq, ":command_type", 0),
-        (str_equals, s1, "@wtick", 1),
+        (this_or_next|str_equals, s1, "@wtick", 1),
+        (str_equals, s1, "@w", 1), # v65: the launcher's short form, fewer keys to read
         (assign, "$g_coop_tr_src", 1),
         # The dedicated console is consumed by the main game loop, even while paused.
         (eq, "$g_coop_world_activated", 1),
@@ -2368,6 +2406,9 @@ coop_scripts = [
       (player_slot_ge, ":player_no", slot_player_coop_state, coop_state_hello_ok),
       (is_between, ":center", centers_begin, centers_end),
       (call_script, "script_cf_coop_player_can_manage", ":player_no"),
+      # v62c: he stands at the gate while he speaks with the elder. The touch comes every two seconds, the menu waits.
+      (player_get_troop_id, ":speaker", ":player_no"), (gt, ":speaker", 0),
+      (troop_slot_eq, ":speaker", slot_troop_coop_dlg_active, 0),
       (store_add, ":slotv", ":center", 1),
       (player_get_party_id, ":visitor", ":player_no"),
       (party_slot_eq, ":visitor", slot_party_coop_in_post_btl, 0),
@@ -2395,6 +2436,26 @@ coop_scripts = [
         (party_slot_eq, ":visitor", slot_party_coop_mnu_rest_free, 1),
         (call_script, "script_coop_mnu_rest_stop", ":visitor"),
       (try_end),
+      # v62c: who drew his sword in the talk (the drunk, the murderer in the village) fights him now, before the menu of the place
+      (assign, ":fight", 0),
+      (try_begin),
+        (this_or_next|party_slot_eq, ":visitor", slot_party_coop_manhunt, ":slotv"),
+        (party_slot_eq, ":visitor", slot_party_coop_brawl, ":slotv"),
+        (eq, "$g_coop_native_menus", 1),
+        (party_slot_eq, ":visitor", slot_party_coop_mnu_force, 0),
+        (party_slot_eq, ":visitor", slot_party_coop_mnu_active, 0),
+        (party_slot_eq, ":visitor", slot_party_coop_captive, 0),
+        (party_slot_eq, ":visitor", slot_party_coop_battle, 0),
+        (party_slot_eq, ":center", slot_party_coop_battle, 0),
+        (player_get_troop_id, ":actor", ":player_no"), (gt, ":actor", 0), (neg|troop_is_wounded, ":actor"),
+        (party_set_slot, ":visitor", slot_party_coop_mnu_target, ":center"),
+        (assign, ":act", coop_menu_act_brawl),
+        (try_begin), (party_slot_eq, ":visitor", slot_party_coop_manhunt, ":slotv"), (assign, ":act", coop_menu_act_manhunt), (try_end),
+        (call_script, "script_coop_def_act", ":player_no", ":act"), # clears the mark first: it is tried once
+        (party_slot_ge, ":visitor", slot_party_coop_battle, 1),
+        (assign, ":fight", 1),
+      (try_end),
+      (eq, ":fight", 0),
       (party_set_slot, ":visitor", slot_party_coop_resting, 0),
       (player_set_slot, ":player_no", slot_player_coop_center, ":slotv"),
       (player_set_slot, ":player_no", slot_player_coop_market_center, 0),
@@ -2743,9 +2804,11 @@ coop_scripts = [
         (is_between, ":t", 1, 10000),
         (store_sub, ":d", ":before", ":after"),
         (party_count_members_of_type, ":have", ":party", ":t"),
-        (val_min, ":d", ":have"),
-        (gt, ":d", 0),
+        (eq, ":have", ":before"), # v63: otherwise the party window has told it already, or he counts an old party
         (party_remove_members, ":party", ":t", ":d"),
+        (assign, reg1, ":player_no"), (assign, reg2, ":t"), (assign, reg3, ":d"), (assign, reg4, ":have"),
+        (str_store_string, s60, "@[COOP] TERHIS: oyuncu={reg1} asker={reg2} giden={reg3} vardi={reg4} (merkez)"),
+        (call_script, "script_coop_server_log"),
         (val_add, ":dismissed", ":d"),
       (try_end),
     (try_end),
@@ -2764,6 +2827,8 @@ coop_scripts = [
       (eq, ":valid", 1),
       (try_begin),
         (gt, ":troop", 0),
+        # v62c: a talk that the menu itself opened (elder, gate, commander, garden) begins while this message is on its way
+        (troop_slot_eq, ":troop", slot_troop_coop_dlg_free, 0),
         (troop_slot_eq, ":troop", slot_troop_coop_dlg_center, ":center"),
         (troop_slot_eq, ":troop", slot_troop_coop_dlg_battle_id, 0),
         (troop_set_slot, ":troop", slot_troop_coop_dlg_active, 0),
@@ -4441,8 +4506,8 @@ coop_scripts = [
           (party_get_slot, ":menu_ally", ":pl_party", slot_party_coop_mnu_ally),
           (gt, ":menu_ally", 0),
           (party_is_active, ":menu_ally"),
-          (call_script, "script_coop_server_battle_pack_party", ":d", ":slot", ":bid", 2, ":menu_ally", 0),
-          (assign, ":num_p", 3),
+          (call_script, "script_coop_server_battle_pack_party", ":d", ":slot", ":bid", ":num_p", ":menu_ally", 0), # v65: behind an allied player, not in his place
+          (val_add, ":num_p", 1),
         (else_try),
           (eq, ":is_siege", 1),
           (eq, ":walls", 0),
@@ -6094,9 +6159,23 @@ coop_scripts = [
             (call_script, "script_coop_war_lord_spoils", ":p2", ":total_defeated", ":num_p"),
           (try_end),
           (party_get_num_companions, ":rem2", ":p2"),
+          (try_begin), # v63: beaten bandits of whom only the wounded are left. They rode on as a band nobody could fight.
+            (neq, ":pside2", ":winner"), (eq, ":no_contest", 0),
+            (party_slot_eq, ":p2", slot_party_type, 0),
+            (party_get_template_id, ":rem_tpl", ":p2"), (is_between, ":rem_tpl", "pt_looters", "pt_merchant_caravan"),
+            (party_get_num_companion_stacks, ":rem_n", ":p2"), (assign, ":rem_fit", 0),
+            (try_for_range, ":rem_i", 0, ":rem_n"),
+              (party_stack_get_size, ":rem_size", ":p2", ":rem_i"), (party_stack_get_num_wounded, ":rem_hurt", ":p2", ":rem_i"),
+              (val_sub, ":rem_size", ":rem_hurt"), (val_add, ":rem_fit", ":rem_size"),
+            (try_end),
+            (le, ":rem_fit", 0),
+            (assign, ":rem2", 0),
+          (try_end),
           (try_begin),
+            (this_or_next|party_slot_ge, ":p2", slot_party_coop_rescue_center, 1), # v63: the village keeps its bandits, this band was made for the fight
             (party_slot_eq, ":p2", slot_party_coop_mnu_gang, 1),
             (ge, ":p2", ":pl_end"),
+            (party_set_slot, ":p2", slot_party_coop_rescue_center, 0),
             (party_set_slot, ":p2", slot_party_coop_mnu_gang, 0),
             (call_script, "script_coop_party_remove", ":p2"),
           (else_try),
@@ -6284,8 +6363,15 @@ coop_scripts = [
         (eq, ":event_no", coop_ev_btl_c2s_engine_order),
         (multiplayer_cur_message_get_int, ":ord", coop_bits_tact_ord),
         (multiplayer_cur_message_get_int, ":mask", 10),
-        (call_script, "script_cf_coop_order_owner", ":player_no"),
-        (call_script, "script_coop_btl_engine_order", ":player_no", ":ord", ":mask"),
+        (try_begin),
+          (eq, ":ord", coop_order_whose), (call_script, "script_coop_btl_whose", ":player_no"), # v65
+        (else_try),
+          (eq, ":ord", coop_order_voice), (multiplayer_cur_message_get_int, ":key", 31), # v65
+          (is_between, ":key", 0, coop_voice_key_end), (player_set_slot, ":player_no", slot_player_coop_voice_key, ":key"),
+        (else_try),
+          (call_script, "script_cf_coop_order_owner", ":player_no"),
+          (call_script, "script_coop_btl_engine_order", ":player_no", ":ord", ":mask"),
+        (try_end),
       (try_end),
     (try_end),
   ]),
@@ -6435,6 +6521,7 @@ coop_scripts = [
           (assign, "$g_coop_hud_welcomed", 1),
           (assign, "$g_coop_link_scene_state", 2),
           (call_script, "script_coop_link_client_log", 112, 0),
+          (call_script, "script_coop_client_voice_key"), # v65
           (try_begin),
             (eq, "$g_coop_cur_battle_mode", 1),
             (call_script, "script_coop_client_show_text", 300),
@@ -8388,6 +8475,11 @@ coop_scripts = [
       (call_script, "script_coop_profile_save_history", ":party", ":bg", ":a2", ":a3", ":a4", ":town"),
       (party_set_slot, ":party", slot_party_coop_banner_selected, 0),
       (party_set_slot, ":party", slot_party_coop_char_created, 1),
+      # v64: a new character in a used place may sum up like the one before; tell its profile again
+      (store_sub, ":stamp", ":party", "p_coop_player_00"),
+      (val_add, ":stamp", slot_faction_coop_told_player),
+      (faction_set_slot, "fac_kingdom_1", ":stamp", 0),
+    ] + coop_own_banner(":party", ":troop", -1) + [ # v64: somebody may fly the default of this place
       (call_script, "script_coop_player_named", ":party"), # v46
       (party_set_slot, ":party", slot_party_coop_gold_given, 1),
       # v41: Native gives no point of Prisoner Management for nothing.
@@ -11499,6 +11591,9 @@ coop_scripts = [
           (eq, ":action", 4), (party_count_members_of_type, ":size", ":party", ":arg"),
           (eq, ":size", ":expected"), (le, ":removed", ":size"),
           (party_remove_members, ":party", ":arg", ":removed"),
+          (assign, reg1, ":player"), (assign, reg2, ":arg"), (assign, reg3, ":removed"), (assign, reg4, ":size"),
+          (str_store_string, s60, "@[COOP] TERHIS: oyuncu={reg1} asker={reg2} giden={reg3} vardi={reg4}"), # v63
+          (call_script, "script_coop_server_log"),
         (else_try),
           (eq, ":action", 5), (party_count_prisoners_of_type, ":size", ":party", ":arg"),
           (eq, ":size", ":expected"), (le, ":removed", ":size"),
@@ -11517,17 +11612,7 @@ coop_scripts = [
       (store_application_time, ":now_ms"),
       (store_current_hours, ":cur_h"),
       (store_add, ":end_p", "p_coop_player_00", coop_max_players),
-      (call_script, "script_coop_server_faction_tick"),
-      (try_for_players, ":wp", 1),
-        (player_is_active, ":wp"),
-        (player_slot_ge, ":wp", slot_player_coop_state, coop_state_hello_ok),
-        (player_get_slot, ":wnext", ":wp", slot_player_coop_world_state_ms),
-        (ge, ":now_ms", ":wnext"),
-        (store_add, ":wnext", ":now_ms", 4000),
-        (player_set_slot, ":wp", slot_player_coop_world_state_ms, ":wnext"),
-        (call_script, "script_coop_server_send_world_state", ":wp"),
-        (call_script, "script_coop_server_quest_sync", ":wp"),
-      (try_end),
+      (call_script, "script_coop_server_news_tick"),
       (try_for_range, ":p", "p_coop_player_00", ":end_p"),
         (party_is_active, ":p"),
         # 1) Harita etkilesim kilidi: yakin ve sure icindeyse hedefi ai_bhvr_hold tut; uzaklasirsa/sure dolarsa kilidi ac!
@@ -11734,6 +11819,14 @@ coop_scripts = [
       (gt, ":trp", 0),
       (store_character_level, ":lvl", ":trp"),
       (troop_get_xp, ":xp", ":trp"),
+      (try_begin), # v64: message 221 holds 24 bits
+        (ge, ":xp", 16000000),
+        (store_div, ":high", ":xp", 65536), (store_mod, ":low", ":xp", 65536),
+        (multiplayer_message_init, coop_msg_reg), (multiplayer_message_put_int, coop_msg_reg, 0, coop_bits_wse2_pad),
+        (multiplayer_message_put_int, coop_msg_reg, ":high", 16),
+        (multiplayer_message_put_int, coop_msg_reg, ":low", 16),
+        (multiplayer_send_composite_message_to_player, ":player_no", coop_ev_s2c_big_xp, coop_msg_reg),
+      (try_end),
       (val_clamp, ":xp", 0, 16000000),
       (store_attribute_level, ":a_str", ":trp", ca_strength),
       (store_attribute_level, ":a_agi", ":trp", ca_agility),
@@ -11778,7 +11871,11 @@ coop_scripts = [
       (multiplayer_message_put_int, coop_msg_reg, ":skill_points", 16),
       (multiplayer_message_put_int, coop_msg_reg, ":proficiency_points", 16),
       (multiplayer_send_composite_message_to_player, ":player_no", coop_ev_s2c_char_sync, coop_msg_reg),
-      (call_script, "script_coop_server_send_world_fiefs", ":player_no"),
+      (try_begin), # v63: the whole map once. Later changes come through coop_server_faction_tick and coop_politics_tick.
+        (player_slot_eq, ":player_no", slot_player_coop_politics, 0),
+        (player_slot_eq, ":player_no", slot_player_coop_map_due_ms, 0), # after HELLO coop_server_entry_poll sends it
+        (call_script, "script_coop_server_send_world_fiefs", ":player_no"),
+      (try_end),
     (try_end),
   ]),
 
@@ -11822,9 +11919,14 @@ coop_scripts = [
         (store_sub, ":dxp", ":xp", ":base_xp"),
         (try_begin), (eq, ":last_sxp", 0), (set_show_messages, 0), (try_end),  # rejoin, not a new level
         ] + coop_add_xp(":dxp", ":my_troop") + [ # v60: all of it, not 29999
+        (try_begin), (eq, ":last_sxp", 0), (stop_all_sounds, 1), (try_end), # v65: joining gives all levels at once; no sound for that
         (set_show_messages, 1),
       (try_end),
-      (troop_set_slot, ":my_troop", slot_troop_coop_synced_xp, ":xp"),
+      (try_begin), # v64: this field ends at 15999999; keep the larger number that event 152 brought
+        (this_or_next|lt, ":xp", 15999999),
+        (gt, ":xp", ":last_sxp"),
+        (troop_set_slot, ":my_troop", slot_troop_coop_synced_xp, ":xp"),
+      (try_end),
       (troop_get_xp, "$nr_cheat_xp_seen", ":my_troop"),
       (store_attribute_level, ":c_str", ":my_troop", ca_strength),
       (try_begin), (neq, ":a_str", ":c_str"), (store_sub, ":d", ":a_str", ":c_str"), (troop_raise_attribute, ":my_troop", ca_strength, ":d"), (try_end),
@@ -12155,6 +12257,9 @@ coop_scripts = [
       (multiplayer_is_server),
       (multiplayer_is_campaign),
       (player_is_active, ":player_no"),
+      (player_slot_ge, ":player_no", slot_player_coop_state, coop_state_hello_ok), # v64: before HELLO it would only spoil the one after it
+      (player_slot_eq, ":player_no", slot_player_coop_map_due_ms, 0), # v64: one who has just said HELLO gets it from coop_server_entry_poll
+      (assign, ":map_sig", 1),
       # 4 chunks of 50 centers each (max 2020 bits per packet)
       (try_for_range, ":chk", 0, 4),
         (store_mul, ":c_off", ":chk", 50),
@@ -12170,8 +12275,12 @@ coop_scripts = [
         (multiplayer_message_put_int, coop_msg_reg, ":cn", 8),
         (try_for_range, ":c", ":c_beg", ":c_end"),
           (party_get_slot, ":cl", ":c", slot_town_lord),
-          (val_max, ":cl", 0), # 0 = nobody
           (store_faction_of_party, ":cf", ":c"),
+  ] + coop_fief_mix(":map_sig", ":cf", ":cl") + [
+          (store_mul, ":told", ":cf", 65536), (val_add, ":told", ":cl"), (val_add, ":told", 2), # v65
+          (store_sub, ":told_slot", ":c", centers_begin), (val_add, ":told_slot", slot_player_coop_map_told),
+          (player_set_slot, ":player_no", ":told_slot", ":told"),
+          (val_max, ":cl", 0), # 0 = nobody
           (val_clamp, ":cf", 0, 255),
           (multiplayer_message_put_int, coop_msg_reg, ":c", coop_bits_troop),
           (multiplayer_message_put_int, coop_msg_reg, ":cf", 8),
@@ -12179,15 +12288,23 @@ coop_scripts = [
         (try_end),
         (multiplayer_send_composite_message_to_player, ":player_no", coop_ev_s2c_world_fiefs, coop_msg_reg),
       (try_end),
+      (call_script, "script_coop_politics_signature", ":map_sig"),
+      (store_add, ":map_sig", reg0, 1000004),
+      (call_script, "script_coop_politics_signature", 1), (player_set_slot, ":player_no", slot_player_coop_map_politics, reg0), # v65
+      (player_set_slot, ":player_no", slot_player_coop_map_seen, ":map_sig"),
       (call_script, "script_coop_server_send_kingdom_names", ":player_no"),
       # Each saved character has a public profile, including offline owners.
       (store_add, ":end", "p_coop_player_00", coop_max_players),
       (try_for_range, ":saved_party", "p_coop_player_00", ":end"),
+        # The client clears its notes on a full map. Forget absent profiles as well.
+        (store_sub, ":seen", ":saved_party", "p_coop_player_00"),
+        (val_add, ":seen", slot_player_coop_profile_seen),
+        (player_set_slot, ":player_no", ":seen", 0),
         (party_slot_ge, ":saved_party", slot_party_coop_owner_uid, 1),
         (party_slot_eq, ":saved_party", slot_party_coop_char_created, 1),
         (call_script, "script_coop_server_send_profile", ":player_no", ":saved_party"),
       (try_end),
-      (call_script, "script_coop_server_send_politics", ":player_no"),
+      (try_begin), (player_slot_eq, ":player_no", slot_player_coop_politics, 0), (player_set_slot, ":player_no", slot_player_coop_politics, 1), (try_end), # v63: coop_politics_tick tells him
       (multiplayer_message_init, coop_msg_reg), (multiplayer_message_put_int, coop_msg_reg, 0, coop_bits_wse2_pad),
       (multiplayer_message_put_int, coop_msg_reg, 2, 4), (multiplayer_message_put_int, coop_msg_reg, 0, 8),
       (multiplayer_message_put_int, coop_msg_reg, 0, 5),
@@ -12214,6 +12331,11 @@ coop_scripts = [
         (gt, ":is_first", 0),
         (try_for_range, ":c", centers_begin, centers_end),
           (party_set_slot, ":c", slot_town_lord, stl_unassigned),
+        (try_end),
+        # the profiles that follow bring back every character there is
+        (store_add, ":end", "trp_coop_player_00", coop_max_players),
+        (try_for_range, ":ot", "trp_coop_player_00", ":end"),
+          (troop_set_note_available, ":ot", 0),
         (try_end),
       (try_end),
       (try_for_range, ":i", 0, ":cn"),
@@ -12585,13 +12707,16 @@ coop_scripts = [
         (store_sub, ":index", ":actor", "trp_coop_player_00"),
         (store_add, ":pl_p", "p_coop_player_00", ":index"),
         (party_is_active, ":pl_p"),
+        # Hardening Phase 3: Bagimsiz oyuncular ortak fac_player_faction yerine kendi izole own_fac'ini kullanir
+        (assign, ":map_fac", ":own_fac"),
         (try_begin),
           (is_between, "$players_kingdom", kingdoms_begin, kingdoms_end),
-          (party_set_faction, ":pl_p", "$players_kingdom"),
-        (else_try),
-          # Hardening Phase 3: Bagimsiz oyuncular ortak fac_player_faction yerine kendi izole own_fac'ini kullanir
-          (party_set_faction, ":pl_p", ":own_fac"),
+          (assign, ":map_fac", "$players_kingdom"),
         (try_end),
+        # v65: the engine tells every player each time, also when nothing changes. This runs with every step of a menu or talk.
+        (store_faction_of_party, ":was_fac", ":pl_p"),
+        (neq, ":was_fac", ":map_fac"),
+        (party_set_faction, ":pl_p", ":map_fac"),
       (try_end),
       # Degisen alanlar icin bitmask hesapla
       (assign, ":mask", 0),
@@ -13110,6 +13235,10 @@ coop_scripts = [
         (neq, ":other", ":party"), (party_slot_ge, ":other", slot_party_coop_owner_uid, 1),
         (party_slot_eq, ":other", slot_party_coop_char_created, 1),
         (party_slot_eq, ":other", slot_party_coop_banner_prop, ":b_idx"), (assign, ":taken", 1),
+      (try_end),
+      (try_for_range, ":sheet", "trp_coop_archive_00", "trp_coop_archive_end"), # v60: he comes back with it
+        (troop_slot_ge, ":sheet", slot_troop_coop_ar_uid, 1),
+        (troop_slot_eq, ":sheet", slot_troop_coop_ar_banner, ":b_idx"), (assign, ":taken", 1),
       (try_end),
       (eq, ":taken", 0),
       (player_get_troop_id, ":actor", ":player_no"),
@@ -15398,7 +15527,6 @@ coop_economy_scripts += [
         (party_slot_eq, ":party", slot_party_coop_market_confirmed, ":serial"),
         (val_add, ":serial", 1),
         (lt, ":serial", coop_market_id_limit),
-        (call_script, "script_cf_coop_economy_checkpoint_ready"),
         (party_get_slot, reg22, ":party", slot_party_coop_owner_uid),
         (str_store_string, s50, "@coop_pb_{reg22}"),
         (dict_create, ":reward"),
@@ -15419,8 +15547,9 @@ coop_economy_scripts += [
         (store_application_time, ":now_ms"),
         (party_set_slot, ":party", slot_party_coop_post_btl_ms, ":now_ms"),
         (party_set_slot, ":party", slot_party_coop_market_applied, ":serial"),
-        (call_script, "script_coop_market_confirm", ":party"),
-        (assign, ":status", reg0),
+        (call_script, "script_coop_server_session_checkpoint"),
+        (party_set_slot, ":party", slot_party_coop_market_confirmed, ":serial"),
+        (assign, ":status", coop_market_saved),
       (else_try),
         (party_get_slot, ":serial", ":party", slot_party_coop_market_applied),
         (neg|party_slot_eq, ":party", slot_party_coop_market_confirmed, ":serial"),
@@ -15444,7 +15573,7 @@ coop_economy_scripts += [
       (dict_get_int, ":count", ":reward", "@lt_n", 0),
       (val_clamp, ":count", 0, coop_reward_loot_rows + 1),
       (troop_get_inventory_capacity, ":capacity", ":actor"),
-      (val_min, ":capacity", coop_inv_max_slots),
+      (val_min, ":capacity", coop_inv_full_slots),
       (try_for_range, ":row", 0, ":count"),
         (store_add, ":receipt", slot_party_coop_reward_claim_begin, ":row"),
         (party_slot_eq, ":party", ":receipt", 0),
@@ -16779,6 +16908,38 @@ coop_economy_scripts += [
         (call_script, "script_coop_server_log"),
         (call_script, "script_coop_server_player_joined", ":player"),
       (try_end),
+    (try_end),
+    # Whose pause after HELLO is over gets the whole map, unless a change has brought it to him meanwhile.
+    (try_for_players, ":player", 1),
+      (player_is_active, ":player"),
+      (player_slot_ge, ":player", slot_player_coop_state, coop_state_hello_ok),
+      (try_begin),
+        (player_get_slot, ":more", ":player", slot_player_coop_quest_more_ms),
+        (neq, ":more", 0), (ge, ":now", ":more"),
+        (call_script, "script_coop_server_quest_sync", ":player"),
+      (try_end),
+      (player_get_slot, ":due", ":player", slot_player_coop_map_due_ms),
+      (neq, ":due", 0),
+      (ge, ":now", ":due"),
+      (player_set_slot, ":player", slot_player_coop_map_due_ms, 0),
+      (player_slot_eq, ":player", slot_player_coop_politics, 0),
+      # the quests follow one pause after the map really went
+      (player_get_slot, ":next", ":player", slot_player_coop_world_state_ms),
+      (val_sub, ":next", ":due"),
+      (val_clamp, ":next", 400, 1901),
+      (val_add, ":next", ":now"),
+      (player_set_slot, ":player", slot_player_coop_world_state_ms, ":next"),
+      (call_script, "script_coop_server_send_world_fiefs", ":player"),
+    (try_end),
+    # v64: paused, the campaign clock stands and the trigger of coop_server_v20_1_tick does not fire. Whoever joins
+    # then still has to get his quests and the news of the world.
+    (try_begin),
+      (eq, "$g_coop_world_paused", 1),
+      (party_get_slot, ":last", "p_main_party", slot_party_coop_paused_news_ms),
+      (store_sub, ":since", ":now", ":last"),
+      (neg|is_between, ":since", 0, 500),
+      (party_set_slot, "p_main_party", slot_party_coop_paused_news_ms, ":now"),
+      (call_script, "script_coop_server_news_tick"),
     (try_end),
   ]),
 ]
@@ -18844,6 +19005,17 @@ coop_economy_scripts += [
         (troop_set_slot, ":actor", 5387, 0),
       (else_try),
         (eq, ":window", window_party), (eq, "$nr_party", "$g_coop_my_party"),
+        # v63: whoever is missing here is sent home for good. Right after a scene or a new connection the party of this client
+        # can be empty for a moment, and dozens of men vanished. He himself is always in it, and somebody of his men is.
+        (party_is_active, "$nr_party"),
+        (party_count_members_of_type, ":himself", "$nr_party", ":actor"), (ge, ":himself", 1),
+        (assign, ":were", 0), (assign, ":are", 0),
+        (try_for_range, ":unit", soldiers_begin, soldiers_end),
+          (neg|troop_is_hero, ":unit"),
+          (store_add, ":slot", 2100, ":unit"), (troop_get_slot, ":old", ":actor", ":slot"), (val_add, ":were", ":old"),
+          (party_count_members_of_type, ":now", "$nr_party", ":unit"), (val_add, ":are", ":now"),
+        (try_end),
+        (this_or_next|gt, ":are", 0), (lt, ":were", 10),
         (call_script, "script_coop_roster_fit", ":actor"),
         (assign, ":valid", reg0),
         (assign, ":moves", reg1),
@@ -19483,6 +19655,8 @@ coop_economy_scripts += [
         (multiplayer_message_put_int, coop_msg_reg, ":state", 1),
       (try_end),
       (multiplayer_send_composite_message_to_player, ":player_no", coop_ev_s2c_world_state, coop_msg_reg),
+      (store_application_time, ":sent_ms"),
+      (player_set_slot, ":player_no", slot_player_coop_world_sent_ms, ":sent_ms"),
     (try_end),
   ]),
 

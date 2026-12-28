@@ -1033,7 +1033,8 @@ _client = [
     (try_end),
   ] + sum([[(try_begin), (game_key_clicked, key), (assign, "$g_coop_ord_mask", 1 << k), (try_end)] for k, key in enumerate(
       (gk_group0_hear, gk_group1_hear, gk_group2_hear, gk_group3_hear, gk_group4_hear, gk_group5_hear, gk_group6_hear,
-       gk_group7_hear, gk_group8_hear))], [])), # v57: the flag of F1 is coop_client_flag_frame
+       gk_group7_hear, gk_group8_hear))], [])
+  + [(call_script, "script_coop_client_order_whose")]), # v57: the flag of F1 is coop_client_flag_frame
 
   # ---- order screen
   # Backspace. Native common_battle_order_panel.
@@ -1329,3 +1330,110 @@ def coop_battle_presentations(presentations):
       ops += [(try_begin), (eq, "$g_coop_panel_close", 1), (presentation_set_duration, 0), (try_end)]
     triggers.append((when, ops))
   return [("coop_battle_panel",) + tuple(native[1:3]) + (triggers,)]
+
+# v65, append only: module_scripts.py puts them behind everything a saved world knows.
+coop_v65_scripts = [
+  # v65: the engine shows and carries out 0-9 and F1-F6 only for men whom this game knows as his. A player pressed 1-4 and nothing
+  # came: when none of his men listens here, the server looks after them and tells their commander again.
+  ("coop_client_order_whose", [
+    (try_begin),
+      (eq, "$g_coop_cur_battle_mode", 0), (eq, "$g_coop_btl_native_orders", 1), (eq, "$g_coop_btl_returning", 0),
+      (assign, ":pressed", 0),
+      (try_for_range, ":key", gk_order_1, gk_order_6 + 1), (game_key_clicked, ":key"), (assign, ":pressed", 1), (try_end),
+      (try_for_range, ":key", gk_group0_hear, gk_group8_hear + 1), (game_key_clicked, ":key"), (assign, ":pressed", 1), (try_end),
+      (try_begin), (game_key_clicked, gk_everyone_hear), (assign, ":pressed", 1), (try_end),
+      (eq, ":pressed", 1),
+      (store_application_time, ":now"), (store_sub, ":since", ":now", "$g_coop_ord_whose_ms"),
+      (this_or_next|lt, ":since", 0), (ge, ":since", coop_order_whose_ms),
+      (multiplayer_get_my_player, ":me"), (ge, ":me", 0),
+      (player_get_agent_id, ":mine", ":me"), (ge, ":mine", 0), (agent_is_active, ":mine"), (agent_is_alive, ":mine"),
+      (assign, ":listen", 0),
+      (try_for_agents, ":agent"),
+        (agent_is_human, ":agent"), (agent_is_alive, ":agent"), (agent_is_non_player, ":agent"),
+        (agent_get_group, ":chief", ":agent"), (eq, ":chief", ":me"), (val_add, ":listen", 1),
+      (try_end),
+      (eq, ":listen", 0),
+      (assign, "$g_coop_ord_whose_ms", ":now"),
+      (multiplayer_message_init, coop_msg_reg), (multiplayer_message_put_int, coop_msg_reg, 0, coop_bits_wse2_pad),
+      (multiplayer_message_put_int, coop_msg_reg, coop_order_whose, coop_bits_tact_ord),
+      (multiplayer_message_put_int, coop_msg_reg, 0, 10),
+      (multiplayer_send_composite_message_to_server, coop_ev_btl_c2s_engine_order, coop_msg_reg),
+    (try_end),
+  ]),
+
+  # v65: his game knows no man of his. INPUT: player. One line in the file says what the server itself knows.
+  ("coop_btl_whose", [
+    (store_script_param_1, ":player"),
+    (try_begin),
+      (player_slot_eq, ":player", slot_player_coop_btl_spawned, 1),
+      (player_get_slot, ":row", ":player", slot_player_coop_btl_pidx),
+      (assign, ":men", 0), (assign, ":his", 0), (assign, ":owner", 0),
+      (try_for_agents, ":agent"),
+        (agent_is_human, ":agent"), (agent_is_alive, ":agent"), (agent_is_non_player, ":agent"),
+        (agent_slot_eq, ":agent", slot_agent_coop_party_idx, ":row"),
+        (val_add, ":men", 1),
+        (agent_get_group, ":chief", ":agent"), (eq, ":chief", ":player"), (val_add, ":his", 1),
+      (try_end),
+      (try_begin),
+        (call_script, "script_cf_coop_order_owner", ":player"),
+        (assign, ":owner", 1),
+        (call_script, "script_coop_btl_let_go", ":player", 0), # no class: nobody is released from what he does
+        (gt, ":men", 0),
+        (call_script, "script_coop_btl_send_agents", ":player"),
+      (try_end),
+      (assign, reg1, ":player"), (assign, reg2, ":row"), (assign, reg3, ":men"), (assign, reg4, ":his"), (assign, reg5, ":owner"),
+      (str_store_string, s60, "@[COOP] EMIR_SAHIBI: oyuncu={reg1} sira={reg2} asker={reg3} sunucuda ona bagli={reg4} yetki={reg5}"),
+      (call_script, "script_coop_server_log"),
+    (try_end),
+  ]),
+
+  # v65: the voice of the scenes. It goes from launcher to launcher and never through the game; the game only says who stands
+  # where. The launcher writes a number into [Coop] voice_key of the client, the client tells it to the scene server.
+  ("coop_client_voice_key", [
+    (assign, ":key", 0),
+    (str_store_module_setting, s60, "@voice_key", "@Coop"),
+    (try_begin), (str_is_integer, s60), (str_to_num, ":key", s60), (try_end),
+    (try_begin),
+      (is_between, ":key", 1, coop_voice_key_end),
+      (multiplayer_message_init, coop_msg_reg), (multiplayer_message_put_int, coop_msg_reg, 0, coop_bits_wse2_pad),
+      (multiplayer_message_put_int, coop_msg_reg, coop_order_voice, coop_bits_tact_ord),
+      (multiplayer_message_put_int, coop_msg_reg, 0, 10),
+      (multiplayer_message_put_int, coop_msg_reg, ":key", 31),
+      (multiplayer_send_composite_message_to_server, coop_ev_btl_c2s_engine_order, coop_msg_reg),
+    (try_end),
+  ]),
+
+  # Scene server, four times per second and only while the launcher of the host wants it: who can hear whom, main.lua.
+  ("coop_voice_tick", [
+    (try_begin),
+      (multiplayer_is_server), (neg|multiplayer_is_campaign), (eq, "$g_coop_btl_state", 1),
+      (assign, ":n", 0),
+      (try_for_players, ":player", 1),
+        (player_is_active, ":player"), (player_slot_ge, ":player", slot_player_coop_voice_key, 1), (val_add, ":n", 1),
+      (try_end),
+      (this_or_next|gt, ":n", 0), (eq, "$g_coop_voice_told", 1),
+      (lua_get_top, ":top"), (eq, ":top", 0),
+      (lua_call, "@coop_voice_wanted", 0), (lua_to_int, ":wanted", 1), (lua_set_top, 0),
+      (eq, ":wanted", 1),
+      (assign, "$g_coop_voice_told", 0),
+      (set_fixed_point_multiplier, 100),
+      (try_for_players, ":player", 1),
+        (player_is_active, ":player"), (player_slot_ge, ":player", slot_player_coop_voice_key, 1),
+        (player_get_slot, ":key", ":player", slot_player_coop_voice_key),
+        (assign, ":x", 0), (assign, ":y", 0), (assign, ":z", 0), (assign, ":turn", 0), (assign, ":alive", 0),
+        (player_get_agent_id, ":agent", ":player"),
+        (try_begin),
+          (ge, ":agent", 0), (agent_is_active, ":agent"), (agent_is_alive, ":agent"),
+          (agent_get_position, pos56, ":agent"),
+          (position_get_x, ":x", pos56), (position_get_y, ":y", pos56), (position_get_z, ":z", pos56),
+          (agent_get_look_position, pos56, ":agent"), (position_get_rotation_around_z, ":turn", pos56),
+          (assign, ":alive", 1),
+        (try_end),
+        (lua_push_int, ":key"), (lua_push_int, ":x"), (lua_push_int, ":y"), (lua_push_int, ":z"), (lua_push_int, ":turn"), (lua_push_int, ":alive"),
+        (lua_call, "@coop_voice_body", 6), (lua_set_top, 0),
+        (assign, "$g_coop_voice_told", 1),
+      (try_end),
+      (lua_push_int, "$g_coop_btl_slot"), (lua_push_int, "$g_coop_btl_id"), (lua_call, "@coop_voice_flush", 2), (lua_set_top, 0),
+    (try_end),
+  ]),
+]

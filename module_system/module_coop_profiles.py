@@ -43,6 +43,17 @@ coop_profile_strings = [('coop_profile_' + key, text) for _, _, choices in _choi
 ]
 _profile_slots = (slot_troop_coop_renown, slot_troop_coop_honor, slot_troop_coop_rtr, slot_troop_spouse, slot_troop_coop_own_kingdom_fac, slot_troop_coop_has_homage)
 
+def _mix(sig, value):
+    return [(val_mul, sig, 31), (val_add, sig, value), (val_mod, sig, 1000003)]
+
+# The delta scan and full snapshots must use precisely the same signature.
+_profile_signature = [
+      (assign, ':hard', 1), (store_faction_of_party, ':value', ':party'),
+  ] + _mix(':hard', ':value') + [instruction for slot in _profile_slots for instruction in [
+      (troop_get_slot, ':value', ':actor', slot)] + _mix(':hard', ':value')] + [
+      (val_add, ':hard', 1000004),
+]
+
 coop_profile_scripts = [
   ('coop_profile_save_history', [
     (store_script_param, ':party', 1),
@@ -72,6 +83,15 @@ coop_profile_scripts = [
     (try_begin), (is_between, ':own', coop_kingdoms_begin, coop_kingdoms_end),
       (faction_slot_eq, ':own', slot_faction_state, sfs_active), (assign, ':active', 1), (try_end),
     (call_script, 'script_coop_read_renown', ':actor'),
+  ] + _profile_signature + [
+    (store_add, ':seen', slot_player_coop_profile_seen, ':index'),
+    (player_set_slot, ':player', ':seen', ':hard'),
+    # If a snapshot saw a transient change, rescan even if it reverts before the next tick.
+    (store_add, ':stamp', slot_faction_coop_told_player, ':index'),
+    (try_begin),
+      (neg|faction_slot_eq, 'fac_kingdom_1', ':stamp', ':hard'),
+      (faction_set_slot, 'fac_kingdom_1', ':stamp', 0),
+    (try_end),
     (multiplayer_message_init, coop_msg_reg), (multiplayer_message_put_int, coop_msg_reg, 0, coop_bits_wse2_pad),
     (multiplayer_message_put_int, coop_msg_reg, 4, 4), (multiplayer_message_put_int, coop_msg_reg, 0, 8),
     (multiplayer_message_put_int, coop_msg_reg, ':index', 5),
@@ -136,6 +156,9 @@ coop_profile_scripts = [
       (troop_set_slot, 'trp_player', slot_troop_coop_banner_sent, ':banner'),
       (try_begin), (eq, ':selected', 0), (eq, '$g_coop_creating_char', 0),
         (neg|is_presentation_active, 'prsnt_banner_selection'),
+        # v64: the profile comes a moment after the loot of the battle; do not open over it
+        (eq, '$g_coop_pb_open', 0),
+        (neg|is_presentation_active, 'prsnt_coop_table'), (neg|is_presentation_active, 'prsnt_coop_dialog'),
         (assign, '$g_presentation_page_no', 0), (start_presentation, 'prsnt_banner_selection'),
       (try_end),
     (try_end),
@@ -239,10 +262,23 @@ _politics_pair_fields = ((slot_faction_truce_days_with_factions_begin, 8),
                          (slot_faction_war_damage_inflicted_on_factions_begin, 16))
 _politics_header = [(multiplayer_message_init, coop_msg_reg), (multiplayer_message_put_int, coop_msg_reg, 0, coop_bits_wse2_pad),
                     (multiplayer_message_put_int, coop_msg_reg, 8, 4), (multiplayer_message_put_int, coop_msg_reg, 0, 8)]
+# Rows 0.. are the kingdoms of Native and of the players, in a chaos world the 16 town realms follow, then the blocks of lords.
+# widen() (v56) knows loops and is_between only, a count made with kingdoms_end needs the realms by hand.
+_kingdom_rows = [(assign, ':end', kingdoms_end), (store_sub, ':native', ':end', npc_kingdoms_begin), (assign, ':kingdoms', ':native'),
+                 (try_begin), (eq, "$g_coop_chaos", 1),
+                   (assign, ':end', coop_town_realms_end), (store_sub, ':realms', ':end', coop_town_realms_begin), (val_add, ':kingdoms', ':realms'),
+                 (try_end)]
+def _row_kingdom(target):
+    return [(try_begin), (lt, ':row', ':native'), (store_add, target, ':row', npc_kingdoms_begin),
+            (else_try), (store_sub, target, ':row', ':native'), (val_add, target, coop_town_realms_begin), (try_end)]
 coop_politics_scripts = [
   ('coop_server_send_politics', [
-    (store_script_param, ':player', 1),
-    (try_for_range, ':start', npc_kingdoms_begin, kingdoms_end), # v56: one kingdom in a message, 38 others do not leave room for more
+    (store_script_param, ':player', 1), (store_script_param, ':row', 2), # v63: one row, see coop_politics_tick
+    (assign, ':weight', 0),
+  ] + _kingdom_rows + [
+    (try_begin),
+      (is_between, ':row', 0, ':kingdoms'),
+  ] + _row_kingdom(':start') + [ # v56: one kingdom in a message, 38 others do not leave room for more
       (store_add, ':end', ':start', 1), (assign, ':count', 1),
   ] + _politics_header + [
       (multiplayer_message_put_int, coop_msg_reg, 0, 2),
@@ -250,6 +286,7 @@ coop_politics_scripts = [
       (multiplayer_message_put_int, coop_msg_reg, "$g_coop_chaos", 1),
       (try_for_range, ':fac', ':start', ':end'),
         (faction_get_slot, ':state', ':fac', slot_faction_state), (multiplayer_message_put_int, coop_msg_reg, ':state', 4),
+        (try_begin), (eq, ':state', sfs_active), (assign, ':weight', 1), (try_end),
   ] + [instruction for slot in _politics_fields for instruction in (
         (faction_get_slot, ':value', ':fac', slot), (val_add, ':value', 1), (val_clamp, ':value', 0, 65536),
         (multiplayer_message_put_int, coop_msg_reg, ':value', 16))] + [
@@ -264,9 +301,9 @@ coop_politics_scripts = [
         (try_end),
       (try_end),
       (multiplayer_send_composite_message_to_player, ':player', coop_ev_s2c_world_fiefs, coop_msg_reg),
-    (try_end),
-    (try_for_range, ':start', active_npcs_begin, kingdom_ladies_end),
-      (store_sub, ':offset', ':start', active_npcs_begin), (val_mod, ':offset', 128), (eq, ':offset', 0),
+    (else_try),
+      (store_sub, ':start', ':row', ':kingdoms'), (val_mul, ':start', 128), (val_add, ':start', active_npcs_begin),
+      (is_between, ':start', active_npcs_begin, kingdom_ladies_end), (assign, ':weight', 1),
       (store_add, ':end', ':start', 128), (val_min, ':end', kingdom_ladies_end), (store_sub, ':count', ':end', ':start'),
   ] + _politics_header + [
       (multiplayer_message_put_int, coop_msg_reg, 1, 2),
@@ -278,6 +315,7 @@ coop_politics_scripts = [
       (try_end),
       (multiplayer_send_composite_message_to_player, ':player', coop_ev_s2c_world_fiefs, coop_msg_reg),
     (try_end),
+    (assign, reg0, ':weight'), # 1 = about 200 bytes, 0 = a few
   ]),
   ('coop_client_recv_politics', [
     (multiplayer_cur_message_get_int, ':kind', 2),
@@ -317,28 +355,115 @@ coop_politics_scripts = [
       (try_end),
     (try_end),
   ]),
-  ('coop_politics_signature', [
+  ('coop_politics_signature', [ # v63: which kingdoms there are. The rest is watched row by row in coop_politics_tick.
     (store_script_param, ':sig', 1),
     (try_for_range, ':fac', npc_kingdoms_begin, kingdoms_end),
-  ] + [instruction for slot in (slot_faction_state,) + _politics_fields for instruction in (
-      (faction_get_slot, ':value', ':fac', slot), (val_mul, ':sig', 31), (val_add, ':sig', ':value'), (val_mod, ':sig', 1000003))] + [
-      (faction_slot_eq, ':fac', slot_faction_state, sfs_active),
-      (try_for_range, ':other', npc_kingdoms_begin, kingdoms_end),
-        (store_relation, ':relation', ':fac', ':other'), (val_mul, ':sig', 31), (val_add, ':sig', ':relation'), (val_mod, ':sig', 1000003),
-  ] + [instruction for base, _ in _politics_pair_fields for instruction in (
-        (store_add, ':slot', ':other', base), (val_sub, ':slot', kingdoms_begin),
-        (faction_get_slot, ':value', ':fac', ':slot'), (val_mul, ':sig', 31), (val_add, ':sig', ':value'), (val_mod, ':sig', 1000003))] + [
-      (try_end),
-    (try_end),
-    (try_for_range, ':troop', active_npcs_begin, kingdom_ladies_end),
-      (store_troop_faction, ':fac', ':troop'), (troop_get_slot, ':occupation', ':troop', slot_troop_occupation),
-      (val_mul, ':sig', 31), (val_add, ':sig', ':fac'), (val_mul, ':sig', 31), (val_add, ':sig', ':occupation'), (val_mod, ':sig', 1000003),
-    (try_end),
-    (store_add, ':end', 'trp_coop_player_00', coop_max_players),
-    (try_for_range, ':actor', 'trp_coop_player_00', ':end'),
-  ] + [instruction for slot in _profile_slots for instruction in (
-      (troop_get_slot, ':value', ':actor', slot), (val_mul, ':sig', 31), (val_add, ':sig', ':value'), (val_mod, ':sig', 1000003))] + [
+      (faction_get_slot, ':value', ':fac', slot_faction_state), (val_mul, ':sig', 31), (val_add, ':sig', ':value'), (val_mod, ':sig', 1000003),
     (try_end),
     (assign, reg0, ':sig'),
+  ]),
+]
+
+# Every half second. A row is one kingdom or 128 lords; a big one has about 200 bytes, two of them leave room in the packets.
+# (v56 to v62: all rows, 6 to 9 KB, to everybody whenever any war damage or renown changed, and after every change of a character.)
+coop_politics_scripts_v63 = [
+  ('coop_politics_tick', _kingdom_rows + [
+    (assign, ':end', kingdom_ladies_end), (store_sub, ':rows', ':end', active_npcs_begin), (val_add, ':rows', 127), (val_div, ':rows', 128),
+    (val_add, ':rows', ':kingdoms'),
+    (store_application_time, ':now'),
+    # Rows that have changed.
+    (assign, ':room', 2),
+    (faction_get_slot, ':row', 'fac_kingdom_1', slot_faction_coop_told_at),
+    (try_for_range, ':unused', 0, 6),
+      (gt, ':room', 0),
+      (try_begin), (neg|is_between, ':row', 0, ':rows'), (assign, ':row', 0), (try_end),
+      (assign, ':hard', 1), (assign, ':soft', 1),
+      (try_begin),
+        (lt, ':row', ':kingdoms'),
+  ] + _row_kingdom(':holder') + [
+        (assign, ':slot', slot_faction_coop_told),
+        (faction_get_slot, ':value', ':holder', slot_faction_state),
+  ] + _mix(':hard', ':value') + [
+        (faction_get_slot, ':value', ':holder', slot_faction_leader),
+  ] + _mix(':hard', ':value') + [
+        (faction_get_slot, ':value', ':holder', slot_faction_marshall),
+  ] + _mix(':hard', ':value') + [
+        (faction_slot_eq, ':holder', slot_faction_state, sfs_active),
+        (try_for_range, ':other', npc_kingdoms_begin, kingdoms_end),
+          (store_relation, ':value', ':holder', ':other'),
+  ] + _mix(':hard', ':value') + [instruction for base, _ in _politics_pair_fields for instruction in [
+          (store_add, ':pair', ':other', base), (val_sub, ':pair', kingdoms_begin), (faction_get_slot, ':value', ':holder', ':pair')] + _mix(':soft', ':value')] + [
+        (try_end),
+      (else_try),
+        (ge, ':row', ':kingdoms'),
+        (store_sub, ':block', ':row', ':kingdoms'), (store_add, ':holder', ':block', npc_kingdoms_begin), (assign, ':slot', slot_faction_coop_told_npc),
+        (val_mul, ':block', 128), (val_add, ':block', active_npcs_begin),
+        (store_add, ':block_end', ':block', 128), (val_min, ':block_end', kingdom_ladies_end),
+        (try_for_range, ':troop', ':block', ':block_end'),
+          (store_troop_faction, ':value', ':troop'),
+  ] + _mix(':hard', ':value') + [
+          (troop_get_slot, ':value', ':troop', slot_troop_occupation),
+  ] + _mix(':hard', ':value') + [
+        (try_end),
+      (try_end),
+      (val_add, ':hard', 1000004), (val_add, ':soft', 1000004), # never 0
+      (store_add, ':soft_slot', ':slot', 1), (store_add, ':when_slot', ':slot', 2),
+      (faction_get_slot, ':when', ':holder', ':when_slot'), (store_sub, ':ago', ':now', ':when'),
+      (assign, ':tell', 0),
+      (try_begin),
+        (neg|faction_slot_eq, ':holder', ':slot', ':hard'), (assign, ':tell', 1),
+      (else_try),
+        (neg|faction_slot_eq, ':holder', ':soft_slot', ':soft'),
+        (neg|is_between, ':ago', 0, coop_politics_soft_ms), (assign, ':tell', 1), # the clock begins anew with every start of the server
+      (try_end),
+      (try_begin),
+        (eq, ':tell', 1),
+        (faction_set_slot, ':holder', ':slot', ':hard'), (faction_set_slot, ':holder', ':soft_slot', ':soft'),
+        (faction_set_slot, ':holder', ':when_slot', ':now'),
+        (assign, ':weight', 0),
+        (store_add, ':heard', ':row', 2), # whoever has not come so far hears it anyway
+        (try_for_players, ':player', 1),
+          (player_is_active, ':player'), (player_slot_ge, ':player', slot_player_coop_state, coop_state_hello_ok),
+          (player_slot_ge, ':player', slot_player_coop_politics, ':heard'),
+          (call_script, 'script_coop_server_send_politics', ':player', ':row'), (assign, ':weight', reg0),
+        (try_end),
+        (val_sub, ':room', ':weight'),
+      (try_end),
+      (val_add, ':row', 1),
+    (try_end),
+    (faction_set_slot, 'fac_kingdom_1', slot_faction_coop_told_at, ':row'),
+    # Whoever has just come hears every row once.
+    (try_for_players, ':player', 1),
+      (player_is_active, ':player'), (player_slot_ge, ':player', slot_player_coop_state, coop_state_hello_ok),
+      (player_get_slot, ':next', ':player', slot_player_coop_politics), (is_between, ':next', 1, 100000), (le, ':next', ':rows'),
+      # A scheduled join gets its initial rows on the tick after its quests.
+      (this_or_next|player_slot_eq, ':player', slot_player_coop_quest_ready, 1),
+      (player_slot_eq, ':player', slot_player_coop_world_state_ms, 0),
+      (assign, ':room', 2),
+      (try_for_range, ':unused', 0, 12),
+        (gt, ':room', 0), (le, ':next', ':rows'),
+        (store_sub, ':row', ':next', 1), (call_script, 'script_coop_server_send_politics', ':player', ':row'),
+        (val_sub, ':room', reg0), (val_add, ':next', 1),
+      (try_end),
+      (player_set_slot, ':player', slot_player_coop_politics, ':next'),
+    (try_end),
+    # Public profiles of the players: only the one that has changed.
+    (store_add, ':end', 'p_coop_player_00', coop_max_players),
+    (try_for_range, ':party', 'p_coop_player_00', ':end'),
+      (party_slot_ge, ':party', slot_party_coop_owner_uid, 1), (party_slot_eq, ':party', slot_party_coop_char_created, 1),
+      (store_sub, ':index', ':party', 'p_coop_player_00'), (store_add, ':actor', 'trp_coop_player_00', ':index'),
+      (call_script, 'script_coop_read_renown', ':actor'), # Native raises only its own renown slot
+  ] + _profile_signature + [
+      (store_add, ':slot', slot_faction_coop_told_player, ':index'),
+      (neg|faction_slot_eq, 'fac_kingdom_1', ':slot', ':hard'),
+      (faction_set_slot, 'fac_kingdom_1', ':slot', ':hard'),
+      (store_add, ':seen', slot_player_coop_profile_seen, ':index'),
+      (try_for_players, ':player', 1),
+        (player_is_active, ':player'), (player_slot_ge, ':player', slot_player_coop_state, coop_state_hello_ok),
+        (player_slot_ge, ':player', slot_player_coop_politics, 1),
+        (neg|player_slot_eq, ':player', ':seen', ':hard'),
+        (call_script, 'script_coop_server_send_profile', ':player', ':party'),
+      (try_end),
+    (try_end),
   ]),
 ]

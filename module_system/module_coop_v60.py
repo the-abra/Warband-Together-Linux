@@ -24,12 +24,110 @@ _ARCHIVE = ("trp_coop_archive_00", "trp_coop_archive_end")
 # The engine takes 29999 points of experience at once and drops the rest. Empties the variable.
 def coop_add_xp(amount, troop):
   return [
-    (try_for_range, ":unused_xp", 0, 600),
-      (gt, amount, 0),
-      (assign, ":xp_part", amount), (val_min, ":xp_part", 29999),
-      (add_xp_to_troop, ":xp_part", troop),
-      (val_sub, amount, ":xp_part"),
+    (assign, ":xp_rows", 72000), # more than the largest number there is, in parts of 29999
+    (try_for_range, ":unused_xp", 0, ":xp_rows"),
+      (try_begin),
+        (le, amount, 0), (assign, ":xp_rows", 0),
+      (else_try),
+        (assign, ":xp_part", amount), (val_min, ":xp_part", 29999),
+        (add_xp_to_troop, ":xp_part", troop),
+        (val_sub, amount, ":xp_part"),
+      (try_end),
     (try_end)]
+
+
+# These quests are about a party on the map. Somebody else may finish it off while the owner waits in the archive.
+_QUARRY = ("qst_destroy_bandit_lair", "qst_track_down_bandits", "qst_troublesome_bandits", "qst_escort_merchant_caravan",
+           "qst_move_cattle_herd", "qst_kidnapped_girl", "qst_incriminate_loyal_commander")
+
+
+# A running quest of the record :rec, its quarry goes into :t. Fails for every other quest.
+def _running(q):
+  return [(store_add, ":s", ":rec", slot_quest_coop_rec_state), (quest_slot_eq, q, ":s", coop_quest_active),
+          (store_add, ":s", ":rec", slot_quest_target_party), (quest_get_slot, ":t", q, ":s")]
+
+
+# Which quarries are on the map as he leaves? Marks them and writes it on the sheet. Needs :index.
+def _mark_quarries():
+  out = [(assign, ":quarry", 1), (store_mul, ":rec", ":index", coop_quest_rec_size), (val_add, ":rec", slot_quest_coop_rec_begin)]
+  for bit, q in enumerate(_QUARRY):
+    out += [(try_begin)] + _running(q)
+    if q == "qst_incriminate_loyal_commander": # its messenger rides only in the second step
+      out += [(store_add, ":s", ":rec", slot_quest_current_state), (quest_slot_eq, q, ":s", 2)]
+    if q == "qst_kidnapped_girl": # once the ransom is paid her bandits ride to a town and vanish; nothing is lost with them
+      out += [(store_add, ":s", ":rec", slot_quest_current_state), (neg|quest_slot_ge, q, ":s", 2)]
+    # Party numbers are reused. Sheets about the same living target share its generation.
+    out += [(gt, ":t", 0), (party_is_active, ":t"),
+      (party_get_slot, ":generation", ":t", slot_party_coop_ar_quarry),
+      (try_begin),
+        (lt, ":generation", 2), # 1 was a plain flag on early development sheets
+        (party_get_slot, ":generation", "p_main_party", slot_party_coop_ar_generation),
+        (val_max, ":generation", 1), (val_add, ":generation", 1),
+        (party_set_slot, "p_main_party", slot_party_coop_ar_generation, ":generation"),
+        (party_set_slot, ":t", slot_party_coop_ar_quarry, ":generation"),
+      (try_end),
+      (troop_set_slot, "$g_coop_ar_troop", slot_troop_coop_ar_target + bit, ":generation"),
+      (val_add, ":quarry", 1 << bit), (try_end)]
+  return out + [(troop_set_slot, "$g_coop_ar_troop", slot_troop_coop_ar_quarry, ":quarry")]
+
+
+# A quest whose quarry is gone ends without a price: he could not do anything about it. Needs :all, :rec, :index.
+def _drop_lost_quests():
+  out = [(troop_get_slot, ":quarry", "$g_coop_ar_troop", slot_troop_coop_ar_quarry), (val_sub, ":quarry", 1)] # -1: written before v64
+  for bit, q in enumerate(_QUARRY):
+    out += [(try_begin), (eq, ":all", 1)] + _running(q) + [(assign, ":lost", 0),
+      (try_begin), # it was on the map then: is the same party still there?
+        (gt, ":quarry", -1), (store_div, ":marked", ":quarry", 1 << bit), (val_mod, ":marked", 2), (eq, ":marked", 1),
+        (troop_get_slot, ":generation", "$g_coop_ar_troop", slot_troop_coop_ar_target + bit),
+        (val_max, ":generation", 1),
+        (try_begin), (gt, ":t", 0), (party_is_active, ":t"), (party_slot_eq, ":t", slot_party_coop_ar_quarry, ":generation"),
+        (else_try), (assign, ":lost", 1), (try_end),
+      (try_end)]
+    if q == "qst_destroy_bandit_lair": # a lair can be told apart even on an old sheet
+      out += [(try_begin), (gt, ":t", 0), (party_is_active, ":t"), (party_slot_eq, ":t", slot_party_type, spt_bandit_lair),
+              (else_try), (assign, ":lost", 1), (try_end)]
+    out += [(eq, ":lost", 1),
+      (store_add, ":s", ":rec", slot_quest_coop_rec_state), (quest_set_slot, q, ":s", coop_quest_none),
+      (store_add, ":s", ":rec", slot_quest_coop_rec_done), (quest_set_slot, q, ":s", 0),
+      (assign, reg1, bit), (assign, reg2, ":index")] + _log("@[COOP] ARSIV: gorev hedefi kalmadi, gorev kapandi (yer={reg2}, sira={reg1})") + [
+    (try_end)]
+  return out
+
+
+# Nobody else flies the banner of this party, and nobody who waits has chosen it: else the default of the place, else the
+# first free one. sheet = the one that is being read, -1 none.
+def coop_own_banner(party, troop, sheet):
+  return [
+    (party_get_slot, ":b_old", party, slot_party_coop_banner_prop),
+    (store_sub, ":b_home", party, "p_coop_player_00"), (val_mul, ":b_home", 5), (val_add, ":b_home", banner_scene_props_begin),
+    (store_sub, ":b_count", banner_meshes_end_minus_one, banner_meshes_begin), (store_sub, ":b_npcs", npc_kingdoms_end, npc_kingdoms_begin),
+    (val_sub, ":b_count", ":b_npcs"), (store_add, ":b_end", banner_scene_props_begin, ":b_count"), # as coop_server_set_banner
+    (store_add, ":b_tries", ":b_count", 2), (assign, ":b_found", 0),
+    (store_add, ":b_places", "p_coop_player_00", coop_max_players),
+    (try_for_range, ":b_try", 0, ":b_tries"),
+      (eq, ":b_found", 0),
+      (try_begin), (eq, ":b_try", 0), (assign, ":b", ":b_old"),
+      (else_try), (eq, ":b_try", 1), (assign, ":b", ":b_home"),
+      (else_try), (store_add, ":b", banner_scene_props_begin, ":b_try"), (val_sub, ":b", 2), (try_end),
+      (is_between, ":b", banner_scene_props_begin, ":b_end"),
+      (assign, ":b_taken", 0),
+      (try_for_range, ":b_other", "p_coop_player_00", ":b_places"),
+        (neq, ":b_other", party), (party_slot_ge, ":b_other", slot_party_coop_owner_uid, 1), (party_slot_eq, ":b_other", slot_party_coop_char_created, 1),
+        (party_slot_eq, ":b_other", slot_party_coop_banner_prop, ":b"), (assign, ":b_taken", 1),
+      (try_end),
+      (try_for_range, ":b_other", _ARCHIVE[0], _ARCHIVE[1]),
+        (neq, ":b_other", sheet), (troop_slot_ge, ":b_other", slot_troop_coop_ar_uid, 1), (troop_slot_eq, ":b_other", slot_troop_coop_ar_banner, ":b"),
+        (assign, ":b_taken", 1),
+      (try_end),
+      (eq, ":b_taken", 0), (assign, ":b_found", ":b"),
+    (try_end),
+    (try_begin),
+      (gt, ":b_found", 0), (neq, ":b_found", ":b_old"),
+      (troop_set_slot, troop, slot_troop_banner_scene_prop, ":b_found"), (party_set_slot, party, slot_party_coop_banner_prop, ":b_found"),
+      (party_set_slot, party, slot_party_coop_banner_selected, 0),
+      (val_sub, ":b_found", banner_scene_props_begin), (val_add, ":b_found", banner_map_icons_begin), (party_set_banner_icon, party, ":b_found"),
+    (try_end),
+  ]
 
 
 # Everybody one can talk to. Between them lie troops that are only rows of numbers (trp_temp_array_a and so on), the events of
@@ -184,6 +282,15 @@ _leave = [
         (assign, ":why", coop_ar_office),
       (try_end),
       (try_begin), (party_slot_ge, ":party", coop_menu_glob_slot("$supported_pretender"), 1), (assign, ":why", coop_ar_office), (try_end), # his war for a throne
+      (store_add, ":mark", ":party", 1),
+      _END,
+      (try_for_range, ":pp", "p_coop_player_00", ":pl_end"), # another player is his prisoner: not in his stacks
+        (party_slot_ge, ":pp", slot_party_coop_peer_captured, 1), (party_slot_eq, ":pp", slot_party_coop_captive, ":mark"),
+        (assign, ":why", coop_ar_captor),
+      (try_end),
+      (try_for_range, ":center", walled_centers_begin, walled_centers_end), # his camp stands: slot_party_coop_siege_center is only for the window
+        (party_slot_eq, ":center", slot_center_is_besieged_by, ":party"), (assign, ":why", coop_ar_busy),
+      (try_end),
       (party_get_num_prisoner_stacks, ":stacks", ":party"),
       (try_for_range, ":i", 0, ":stacks"),
         (party_prisoner_stack_get_troop_id, ":man", ":party", ":i"), (troop_is_hero, ":man"), (assign, ":why", coop_ar_captor),
@@ -221,6 +328,7 @@ _leave = [
           (quest_get_slot, ":value", ":q", ":i"), (store_add, ":s", ":base", ":i"), (quest_set_slot, ":q", ":s", ":value"),
         (try_end),
         (store_add, ":s", ":base", slot_quest_coop_rec_state), (quest_set_slot, ":q", ":s", ":state"),
+        (store_add, ":s", ":base", slot_quest_coop_rec_done), (quest_set_slot, ":q", ":s", 2), # 2 = the engine ran it
         (cancel_quest, ":q"),
         (quest_set_slot, ":q", slot_quest_coop_owner, 0),
       (try_end),
@@ -234,6 +342,7 @@ _leave = [
     (store_sub, ":index", ":party", "p_coop_player_00"), (store_add, ":troop", "trp_coop_player_00", ":index"),
     (assign, "$g_coop_ar_at", slot_troop_coop_ar_begin),
     (call_script, "script_coop_ar_quests", ":troop"),
+  ] + _mark_quarries() + [
     (set_fixed_point_multiplier, 100),
     # his names and his face
     (str_store_troop_name, s52, ":troop"), (troop_set_name, "$g_coop_ar_troop", s52),
@@ -318,6 +427,22 @@ _leave = [
   ] + _put(":q", ":k", ":value") + [
       (try_end),
     (try_end)] + _put(-1) + [
+    # the kingdom of a player belongs to a place: remember who had which one
+    (try_for_range, ":k", 0, coop_max_players),
+      (assign, ":whose", 0),
+      (store_add, ":fac", "fac_coop_kingdom_1", ":k"),
+      (faction_get_slot, ":man", ":fac", slot_faction_coop_owner_troop),
+      (try_begin),
+        (store_add, ":end", "trp_coop_player_00", coop_max_players),
+        (is_between, ":man", "trp_coop_player_00", ":end"),
+        (store_sub, ":pp", ":man", "trp_coop_player_00"), (val_add, ":pp", "p_coop_player_00"),
+        (party_get_slot, ":whose", ":pp", slot_party_coop_owner_uid),
+      (try_end),
+      (store_add, ":s", slot_troop_coop_ar_foes, ":k"), (troop_set_slot, "$g_coop_ar_troop", ":s", ":whose"),
+    (try_end),
+    (assign, ":chosen", 0),
+    (try_begin), (party_slot_eq, ":party", slot_party_coop_banner_selected, 1), (party_get_slot, ":chosen", ":party", slot_party_coop_banner_prop), (try_end),
+    (troop_set_slot, "$g_coop_ar_troop", slot_troop_coop_ar_banner, ":chosen"),
     # who is at war with him
     (troop_get_slot, ":own", ":troop", slot_troop_coop_own_kingdom_fac),
     (try_begin),
@@ -457,8 +582,11 @@ _back = [
     (try_begin), (gt, ":banner", 0), (party_set_banner_icon, ":party", ":banner"), (try_end),
     (party_clear, ":party"),
   ] + _rows(":man", _get(":size", ":hurt", ":more") + [
-      (try_begin), (eq, ":man", 0), (assign, ":man", ":troop"), (try_end),
-      (party_force_add_members, ":party", ":man", ":size"),
+      (try_begin),
+        (eq, ":man", 0), (assign, ":man", ":troop"), (party_add_leader, ":party", ":man", ":size"), # he leads, wherever he stood
+      (else_try),
+        (party_force_add_members, ":party", ":man", ":size"),
+      (try_end),
       (neg|troop_is_hero, ":man"),
       (try_begin), (gt, ":hurt", 0), (party_wound_members, ":party", ":man", ":hurt"), (try_end),
       (gt, ":more", 0),
@@ -484,8 +612,33 @@ _back = [
       (quest_set_slot, ":q", ":s", ":value")]) + [
     (call_script, "script_coop_alloc_player_kingdom", ":troop"), (assign, ":own", reg0),
     (store_sub, ":me", ":own", kingdoms_begin),
+    _END,
   ] + _rows(":fac", _get(":rel", *[":v%d" % k for k in range(len(_KINGDOM_ROWS))]) + [
-      (is_between, ":own", coop_kingdoms_begin, coop_kingdoms_end), (neq, ":fac", ":own"), (faction_slot_eq, ":fac", slot_faction_state, sfs_active), # it may be gone by now
+      (assign, ":whose", 0),
+      (try_begin),
+        (is_between, ":fac", coop_kingdoms_begin, coop_kingdoms_end),
+        (store_sub, ":s", ":fac", coop_kingdoms_begin), (val_add, ":s", slot_troop_coop_ar_foes),
+        (troop_get_slot, ":whose", "$g_coop_ar_troop", ":s"),
+      (try_end),
+      (try_begin),
+        (ge, ":whose", 1), # a player, also one without a crown: find the kingdom he has now
+        (assign, ":fac", -1),
+        (try_for_range, ":pp", "p_coop_player_00", ":pl_end"),
+          (party_slot_eq, ":pp", slot_party_coop_owner_uid, ":whose"),
+          (store_sub, ":man", ":pp", "p_coop_player_00"), (val_add, ":man", "trp_coop_player_00"),
+          (troop_get_slot, ":his", ":man", slot_troop_coop_own_kingdom_fac),
+          (is_between, ":his", coop_kingdoms_begin, coop_kingdoms_end),
+          (faction_slot_eq, ":his", slot_faction_coop_owner_troop, ":man"),
+          (assign, ":fac", ":his"),
+        (try_end),
+      (else_try),
+        (neg|faction_slot_eq, ":fac", slot_faction_state, sfs_active), # it may be gone by now
+        (assign, ":fac", -1),
+      (try_end),
+      (ge, ":fac", 0),
+      # a kingdom of a player without a name on the sheet (written before v64): its number may be somebody else's by now
+      (this_or_next|neg|is_between, ":fac", coop_kingdoms_begin, coop_kingdoms_end), (ge, ":whose", 1),
+      (is_between, ":own", coop_kingdoms_begin, coop_kingdoms_end), (neq, ":fac", ":own"),
       (set_relation, ":own", ":fac", ":rel"), (store_sub, ":it", ":fac", kingdoms_begin)] + [
       i for k, (row, mine) in enumerate(_KINGDOM_ROWS) for i in ((store_add, ":s", row, ":it" if mine else ":me"), (faction_set_slot, ":own" if mine else ":fac", ":s", ":v%d" % k))]) + _get(":last") + [
     (set_show_messages, 1),
@@ -505,6 +658,59 @@ _back = [
     (try_begin),
       (is_between, ":lord", kingdoms_begin, kingdoms_end), (neg|faction_slot_eq, ":lord", slot_faction_state, sfs_active),
       (party_set_slot, ":party", slot_party_coop_merc_faction, 0), (party_set_slot, ":party", slot_party_coop_merc_days, 0),
+      (troop_set_slot, ":troop", slot_troop_coop_merc_end_day, 0),
+    (try_end),
+    # the troop remembers its master too; coop_party_home_faction would send him back to a dead kingdom
+    (troop_get_slot, ":lord", ":troop", slot_troop_coop_kingdom),
+    (try_begin),
+      (is_between, ":lord", kingdoms_begin, kingdoms_end), (neq, ":lord", ":own"), (neg|faction_slot_eq, ":lord", slot_faction_state, sfs_active),
+      (party_set_slot, ":party", slot_party_coop_vassal_fac, 0), (party_set_slot, ":party", slot_party_coop_merc_faction, 0),
+      (party_set_slot, ":party", slot_party_coop_merc_days, 0), (troop_set_slot, ":troop", slot_troop_coop_merc_end_day, 0),
+      (troop_set_slot, ":troop", slot_troop_coop_kingdom, 0), (troop_set_slot, ":troop", slot_troop_coop_has_homage, 0),
+      (try_begin),
+        (is_between, ":own", coop_kingdoms_begin, coop_kingdoms_end), (troop_set_faction, ":troop", ":own"),
+      (else_try),
+        (troop_set_faction, ":troop", "fac_player_faction"),
+      (try_end),
+    (try_end),
+    # A player kingdom he does not serve can only be the one of the place he had: its number may be a stranger's now.
+    (store_troop_faction, ":serves", ":troop"),
+    (try_begin),
+      (is_between, ":serves", coop_kingdoms_begin, coop_kingdoms_end),
+      (neg|troop_slot_eq, ":troop", slot_troop_coop_kingdom, ":serves"),
+      (neg|party_slot_eq, ":party", slot_party_coop_vassal_fac, ":serves"),
+      (neg|party_slot_eq, ":party", slot_party_coop_merc_faction, ":serves"),
+      (try_begin),
+        (is_between, ":own", coop_kingdoms_begin, coop_kingdoms_end), (troop_set_faction, ":troop", ":own"),
+      (else_try),
+        (troop_set_faction, ":troop", "fac_player_faction"),
+      (try_end),
+    (try_end),
+  ] + coop_own_banner(":party", ":troop", "$g_coop_ar_troop") + [ # somebody else may fly his banner by now
+  ] + _drop_lost_quests() + [
+    # what the engine ran for him it runs again, unless somebody else has taken it meanwhile
+    (try_begin),
+      (eq, ":all", 1),
+      (set_show_messages, 0),
+      (store_mul, ":rec", ":index", coop_quest_rec_size), (val_add, ":rec", slot_quest_coop_rec_begin),
+      (try_for_range, ":q", all_quests_begin, all_quests_end),
+        (store_add, ":s", ":rec", slot_quest_coop_rec_done), (quest_slot_eq, ":q", ":s", 2),
+        (quest_set_slot, ":q", ":s", 0),
+        (neg|check_quest_active, ":q"),
+        (store_add, ":s", ":rec", slot_quest_coop_rec_state), (quest_get_slot, ":state", ":q", ":s"), (ge, ":state", coop_quest_active),
+        (quest_set_slot, ":q", ":s", coop_quest_none),
+        (try_for_range, ":i", 1, slot_quest_coop_rec_state),
+          (store_add, ":s", ":rec", ":i"), (quest_get_slot, ":value", ":q", ":s"), (quest_set_slot, ":q", ":i", ":value"),
+        (try_end),
+        (quest_get_slot, ":giver", ":q", slot_quest_giver_troop),
+        (start_quest, ":q", ":giver"),
+        (quest_set_slot, ":q", slot_quest_coop_owner, ":troop"),
+        (try_begin), (eq, ":state", coop_quest_succeeded), (succeed_quest, ":q"),
+        (else_try), (eq, ":state", coop_quest_failed), (fail_quest, ":q"),
+        (else_try), (eq, ":state", coop_quest_concluded), (conclude_quest, ":q"),
+        (try_end),
+      (try_end),
+      (set_show_messages, 1),
     (try_end),
     (troop_get_slot, ":uid", "$g_coop_ar_troop", slot_troop_coop_ar_uid), (party_set_slot, ":party", slot_party_coop_owner_uid, ":uid"),
     (assign, reg0, ":all"),
@@ -514,7 +720,7 @@ _back = [
   ("coop_ar_free", [
     (store_script_param_1, ":ar"),
     (troop_get_slot, ":count", ":ar", slot_troop_coop_ar_count), (store_add, ":end", ":count", slot_troop_coop_ar_begin),
-    (try_for_range, ":s", slot_troop_coop_ar_uid, ":end"), (troop_set_slot, ":ar", ":s", 0), (try_end),
+    (try_for_range, ":s", slot_troop_coop_ar_target, ":end"), (troop_set_slot, ":ar", ":s", 0), (try_end), # from the quarry, banner and foes on
     (str_store_string, s52, "@Player"), (troop_set_name, ":ar", s52), (troop_set_plural_name, ":ar", s52),
   ]),
 ]
@@ -587,6 +793,7 @@ _doors = [
         (assign, ":first", 0), (assign, ":low", 0),
         (try_for_range, ":pp", "p_coop_player_00", ":pl_end"),
           (call_script, "script_coop_ar_check", ":pp"), (eq, reg0, coop_ar_ok),
+          (party_slot_ge, ":pp", slot_party_coop_owner_uid, 1),
           (party_get_slot, ":when", ":pp", slot_party_coop_left_no),
           (store_sub, ":troop", ":pp", "p_coop_player_00"), (val_add, ":troop", "trp_coop_player_00"), (store_character_level, ":level", ":troop"),
           (assign, ":better", 0),
@@ -620,8 +827,9 @@ _doors = [
     ] + _archive_layout() + [
       (call_script, "script_coop_ar_can"), (eq, reg0, 1), (assign, ":ready", 1),
     (else_try),
+      (call_script, "script_coop_ar_can"), (assign, reg3, reg0), # yama=0: the server, yama=1: the sheet
       (assign, reg1, ":uid"), (assign, reg2, ":ar"),
-    ] + _log("@[COOP] ARSIV RED: uid={reg1} arsiv={reg2} kayit korunuyor") + [
+    ] + _log("@[COOP] ARSIV RED: uid={reg1} arsiv={reg2} yama={reg3} kayit korunuyor") + [
     (try_end),
     (try_begin),
       (eq, ":ready", 1),
@@ -663,18 +871,133 @@ _doors = [
     (store_application_time, ":now"), (val_max, ":now", 1), (party_set_slot, ":party", slot_party_coop_left_ms, ":now"),
   ]),
 
-  # A new start of the server: nobody has just lost his connection.
+  # A new start of the server. Whoever the save shows as connected counts as just gone: after a crash he is on his way
+  # back. Everybody else may make room at once.
   ("coop_ar_loaded", [
     _END,
     (assign, ":waiting", 0),
-    (try_for_range, ":pp", "p_coop_player_00", ":pl_end"), (party_set_slot, ":pp", slot_party_coop_left_ms, 0), (try_end),
+    (try_for_range, ":pp", "p_coop_player_00", ":pl_end"),
+      (party_set_slot, ":pp", slot_party_coop_left_ms, 0),
+      (try_begin), (party_slot_ge, ":pp", slot_party_coop_player, 1), (call_script, "script_coop_ar_left", ":pp"), (try_end),
+    (try_end),
     (try_for_range, ":ar", _ARCHIVE[0], _ARCHIVE[1]), (troop_slot_ge, ":ar", slot_troop_coop_ar_uid, 1), (val_add, ":waiting", 1), (try_end),
     (try_begin), (gt, ":waiting", 0), (assign, reg1, ":waiting")] + _log("@[COOP] ARSIV: {reg1} karakter bekliyor") + [(try_end),
   ]),
 ]
 
 coop_v60_strings = [
-  ("coop_v60_waiting", "All sixteen places of this world are taken. Your character is safe and waits for you, try again later."),
+  ("coop_v60_waiting", "Your character is safe and waits for you, but this world has no place for it right now. Try again later."),
 ]
 
 coop_v60_scripts = _tools + _leave + _empty + _back + _doors
+
+# v64: appended behind every other list, so that no script moves.
+coop_v64_scripts = [
+  # 152: the whole experience of a character whose number does not fit into message 221, which comes right after.
+  ("coop_client_big_xp", [
+    (try_begin),
+      (multiplayer_is_campaign),
+      (neg|multiplayer_is_server),
+      (multiplayer_cur_message_get_int, ":xp", 16),
+      (multiplayer_cur_message_get_int, ":rest", 16),
+      (val_mul, ":xp", 65536), (val_add, ":xp", ":rest"),
+      (assign, ":my_troop", "trp_player"),
+      (try_begin),
+        (multiplayer_get_my_player, ":mp"), (ge, ":mp", 0),
+        (player_get_troop_id, ":mt", ":mp"), (gt, ":mt", 0),
+        (assign, ":my_troop", ":mt"),
+      (try_end),
+      (call_script, "script_nr_capture_cheat", ":my_troop", window_character),
+      (troop_get_xp, ":base", ":my_troop"),
+      (troop_get_slot, ":last", ":my_troop", slot_troop_coop_synced_xp),
+      (val_max, ":base", ":last"),
+      (try_begin),
+        (gt, ":xp", ":base"),
+        (store_sub, ":dxp", ":xp", ":base"),
+        (try_begin), (eq, ":last", 0), (set_show_messages, 0), (try_end), # rejoin, not a new level
+  ] + coop_add_xp(":dxp", ":my_troop") + [
+        (try_begin), (eq, ":last", 0), (stop_all_sounds, 1), (try_end), # v65: joining gives all levels at once; no sound for that
+        (set_show_messages, 1),
+      (try_end),
+      (troop_set_slot, ":my_troop", slot_troop_coop_synced_xp, ":xp"),
+      (troop_get_xp, "$nr_cheat_xp_seen", ":my_troop"),
+    (try_end),
+  ]),
+
+  # What changes in the world reaches the players here: every half game hour from coop_server_v20_1_tick, and on the
+  # paused map from coop_server_entry_poll.
+  ("coop_server_news_tick", [
+    (try_begin),
+      (multiplayer_is_server),
+      (multiplayer_is_campaign),
+      (store_application_time, ":now_ms"),
+      (call_script, "script_coop_server_faction_tick"),
+      (call_script, "script_coop_politics_tick"), # v63
+      (try_for_players, ":wp", 1),
+        (player_is_active, ":wp"),
+        (player_slot_ge, ":wp", slot_player_coop_state, coop_state_hello_ok),
+        (player_slot_eq, ":wp", slot_player_coop_map_due_ms, 0), # never before the map, however late the server is
+        (player_get_slot, ":wnext", ":wp", slot_player_coop_world_state_ms),
+        (ge, ":now_ms", ":wnext"),
+        # A map broadcast in this tick already included the relations and village states.
+        (player_get_slot, ":sent", ":wp", slot_player_coop_world_sent_ms),
+        (try_begin),
+          (store_application_time, ":after"),
+          (this_or_next|eq, ":sent", 0), (this_or_next|lt, ":sent", ":now_ms"), (gt, ":sent", ":after"),
+          (call_script, "script_coop_server_send_world_state", ":wp"),
+        (try_end),
+        (call_script, "script_coop_server_quest_sync", ":wp"),
+        (store_add, ":wnext", ":now_ms", 4000),
+        (player_set_slot, ":wp", slot_player_coop_world_state_ms, ":wnext"),
+      (try_end),
+    (try_end),
+  ]),
+  # v65: a place changed hands. Whoever has the whole map gets only the places that differ from what he knows, in one
+  # message 229: the rows, and the end mark that writes the notes again. Same fields as before.
+  # INPUT: player, signature of the map now. OUTPUT: reg0 = 1 he has it, 0 = he needs the whole map
+  ("coop_server_send_map_changes", [
+    (store_script_param, ":player", 1), (store_script_param, ":sig", 2),
+    (assign, ":done", 0),
+    (try_begin),
+      (player_slot_ge, ":player", slot_player_coop_state, coop_state_hello_ok),
+      (player_slot_eq, ":player", slot_player_coop_map_due_ms, 0),
+      (player_slot_ge, ":player", slot_player_coop_map_seen, 1), # else the table is of somebody else
+      (neg|player_slot_eq, ":player", slot_player_coop_politics, 0),
+      (call_script, "script_coop_politics_signature", 1),
+      (player_slot_eq, ":player", slot_player_coop_map_politics, reg0), # a kingdom rose or fell: names and notes as well
+      (assign, ":count", 0),
+      (try_for_range, ":pass", 0, 2), # the number of rows comes first
+        (try_begin),
+          (eq, ":pass", 1), (is_between, ":count", 1, coop_map_changes_most + 1),
+          (assign, ":done", 1),
+          (multiplayer_message_init, coop_msg_reg), (multiplayer_message_put_int, coop_msg_reg, 0, coop_bits_wse2_pad),
+          (multiplayer_message_put_int, coop_msg_reg, 2, 4), (multiplayer_message_put_int, coop_msg_reg, ":count", 8),
+        (else_try),
+          (eq, ":pass", 1), (eq, ":count", 0), (assign, ":done", 2), # he knows all of it
+        (try_end),
+        (eq, ":pass", ":done"),
+        (try_for_range, ":center", centers_begin, centers_end),
+          (store_faction_of_party, ":fac", ":center"), (party_get_slot, ":lord", ":center", slot_town_lord),
+          (store_mul, ":told", ":fac", 65536), (val_add, ":told", ":lord"), (val_add, ":told", 2),
+          (store_sub, ":slot", ":center", centers_begin), (val_add, ":slot", slot_player_coop_map_told),
+          (neg|player_slot_eq, ":player", ":slot", ":told"),
+          (try_begin),
+            (eq, ":pass", 0), (val_add, ":count", 1),
+          (else_try),
+            (player_set_slot, ":player", ":slot", ":told"),
+            (val_max, ":lord", 0), (val_clamp, ":fac", 0, 255),
+            (multiplayer_message_put_int, coop_msg_reg, ":center", coop_bits_troop),
+            (multiplayer_message_put_int, coop_msg_reg, ":fac", 8),
+            (multiplayer_message_put_int, coop_msg_reg, ":lord", coop_bits_troop),
+          (try_end),
+        (try_end),
+      (try_end),
+      (gt, ":done", 0),
+      (player_set_slot, ":player", slot_player_coop_map_seen, ":sig"),
+      (eq, ":done", 1),
+      (multiplayer_message_put_int, coop_msg_reg, 0, 5), # no names behind it
+      (multiplayer_send_composite_message_to_player, ":player", coop_ev_s2c_world_fiefs, coop_msg_reg),
+    (try_end),
+    (val_min, ":done", 1), (assign, reg0, ":done"),
+  ]),
+]

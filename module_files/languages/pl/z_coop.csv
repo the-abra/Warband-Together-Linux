@@ -3193,7 +3193,7 @@ str_coop_v41_pay_ransom|Zapłacę {reg10} denarów za wolność ({s55}).
 str_coop_v41_ransom_request|{s53} oferuje {reg10} denarów za wolność ({s55}). Przyjmujesz?
 str_coop_v41_ransom_paid|{s55} jest na wolności. Zapłacono okup: {reg10} denarów.
 str_coop_v41_ransom_failed|Nie udało się zapłacić okupu. Złoto nie zmieniło właściciela.
-str_coop_v41_manhunt|Dobywa miecza! Zakończ rozmowę i walcz z nim z menu tego miejsca.
+str_coop_v41_manhunt|Dobywa miecza! Walka zacznie się, gdy tylko zakończysz rozmowę.
 str_coop_v41_manhunt_won|Morderca leży martwy u twych stóp. Lord, który cię przysłał, chętnie to usłyszy.
 str_coop_v41_manhunt_lost|Gdy odzyskujesz przytomność, tego człowieka już nie ma i nikt w wiosce nie widział, dokąd poszedł.
 str_coop_v41_alley_won|Kupiec upuszcza broń i pada na kolana.
@@ -3376,7 +3376,7 @@ str_coop_v59_siege_heir|{s55} dowodzi teraz oblężeniem: {s56}.
 str_coop_v59_rides|(podróżuje z: {s1})
 str_coop_v59_goods|Pokaż mi swoje towary.
 str_coop_v59_no_trade|Karawana nie handluje teraz z tobą.
-str_coop_v60_waiting|Wszystkie szesnaście miejsc w tym świecie jest zajętych. Twoja postać jest bezpieczna i czeka na ciebie, spróbuj później.
+str_coop_v60_waiting|Twoja postać jest bezpieczna i czeka na ciebie, ale w tym świecie nie ma dla niej teraz miejsca. Spróbuj później.
 str_coop_v61_runs|{s1} ustawia tempo mapy na {reg1}x.
 str_coop_v61_stops|{s1} zatrzymuje mapę.
 str_coop_v61_back|{s1} jest w bitwie lub scenie, mapa wraca do normalnego tempa.

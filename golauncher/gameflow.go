@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+// A jam needs traffic in both directions: the events wait because a round trip carries only one packet of them.
+// When the server or the game is silent this long (a scene visit, a lost connection, a restarted game) the
+// jam has ended before the silence. down_gap_ms and up_gap_ms tell that silence, jam_ms does not.
+const jamSilence = 2 * time.Second
+
 // gameFlow watches the campaign traffic of one guest. The engine sends events (menus, talks, party changes)
 // again in every packet until they are confirmed. When they do not fit into one packet the packet is marked,
 // and the game shows nothing new until a packet without that mark arrives. A guest then sits in front of a
@@ -53,6 +58,9 @@ func packetBits(b []byte, at, n int) (uint32, bool) {
 func (f *gameFlow) noteDown(b []byte, now time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if now.Sub(f.down.last) > jamSilence || (!f.up.last.IsZero() && now.Sub(f.up.last) > jamSilence) {
+		f.jamSince = time.Time{}
+	}
 	f.down.hit(now)
 	size, ok := packetBits(b, 0, 11)
 	if !ok || int(size) > len(b) || size < 8 {
@@ -109,6 +117,10 @@ func (f *gameFlow) noteDown(b []byte, now time.Time) {
 
 func (f *gameFlow) noteUp(now time.Time) {
 	f.mu.Lock()
+	// A silent guest confirms nothing: the jam that is running stops counting at the last server packet.
+	if !f.jamSince.IsZero() && !f.up.last.IsZero() && now.Sub(f.up.last) > jamSilence {
+		f.jamSince = f.down.last
+	}
 	f.up.hit(now)
 	f.mu.Unlock()
 }

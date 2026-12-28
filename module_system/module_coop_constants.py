@@ -7,7 +7,7 @@ from module_skills import skills as _native_skills
 
 # Surum bilgileri
 coop_mod_version      = 1
-coop_protocol_version = 62
+coop_protocol_version = 65
 
 # Oyuncu havuzu (trp_coop_player_00 .. _15 ve p_coop_player_00 .. _15)
 coop_max_players = 16
@@ -1522,6 +1522,11 @@ coop_menu_act_fled_back   = 37
 coop_menu_act_fled_yield  = 38
 
 coop_clock_slack = 5000 # v50: three minutes of the campaign, a fifth of a second here
+coop_order_whose     = 31   # v65: in place of a mordr_* in 249, "tell me again whose men they are"
+coop_order_whose_ms  = 4000 # so often he may ask
+coop_order_voice     = 30   # v65: 249 as well, the number of his launcher follows (31): the voice of a scene, golauncher/voice.go
+coop_voice_key_end   = 1 << 30
+slot_player_coop_voice_key = 824 # v65: scene server, 0 = his launcher has no voice
 coop_first_order_ms = 6000 # v51: so long after the start of a battle the first order is looked after
 coop_party_reply_ms = 5000 # v52: so long the client waits for the party with the number of his last request
 slot_player_coop_party_ack = 790 # v52: number of the last request for the party that was answered
@@ -1540,8 +1545,10 @@ slot_party_coop_phantom_sig  = 2192 # hayalet savas kilitlenme imzasi (asker say
 slot_party_coop_phantom_foe  = 2197 # actual local target, not the stale engine opponent
 slot_party_coop_phantom_hour = 2198 # same campaign hour must not advance the counter
 slot_party_coop_phantom_cnt  = 2193 # ust uste degismeyen saat sayaci
-slot_party_coop_pause_x      = 2194 # host duraklatma x (cm)
-slot_party_coop_pause_y      = 2195 # host duraklatma y (cm)
+# v65: 2194 and 2195 before. A pause writes them to every party of the map, and the engine then keeps and saves all
+# slots below them as well: from the first pause on, each save took twice as long. 72 and 73 were never used.
+slot_party_coop_pause_x      = 72 # host duraklatma x (cm)
+slot_party_coop_pause_y      = 73 # host duraklatma y (cm)
 # v54b
 coop_inv_full_slots          = 100  # inventory management 10: 10 worn + 90 in the bag. coop_inv_max_slots stays the most rows of one message
 coop_inv_append_gold         = 16777215 # 213: only the slots behind the first message, the gold does not count
@@ -1636,9 +1643,19 @@ slot_troop_coop_ar_count     = 402
 slot_troop_coop_ar_hours     = 403  # when he was put here
 slot_troop_coop_ar_level     = 404
 slot_troop_coop_ar_men       = 405
+# outside the record, so that sheets of v60 to v63 stay as they are (there they are 0)
+slot_troop_coop_ar_target    = 371  # 371..377: party generation for each marked quest
+slot_troop_coop_ar_quarry    = 378  # 1 + one bit for every quest whose quarry was on the map then, 0 = written before v64
+slot_troop_coop_ar_banner    = 379  # the banner he chose himself
+slot_troop_coop_ar_foes      = 380  # 380..395: whose was coop kingdom 1..16 then (uid, 0 = nobody)
 slot_troop_coop_ar_begin     = 420
 slot_party_coop_left_ms      = 2204 # when he left, 0 = before this start of the server
 slot_party_coop_left_no      = 2205 # the smaller, the longer he has been away
+slot_party_coop_ar_quarry    = 2206 # of a party on the map: a character in the archive has a quest about it
+slot_party_coop_ar_generation = 2208 # p_main_party: last generation assigned to a quest target
+slot_party_coop_paused_news_ms = 2207 # p_main_party: when the news last went while the map was paused
+# more experience than the 24 bits of message 221 hold: the whole number goes before it, older clients ignore this
+coop_ev_s2c_big_xp           = 152  # experience / 65536 (16), the rest (16)
 coop_ar_ok, coop_ar_here, coop_ar_just_left, coop_ar_busy, coop_ar_family, coop_ar_king, coop_ar_land, coop_ar_office, coop_ar_captor, coop_ar_guest = range(10)
 coop_kick_waiting            = 6    # his character waits, all places are taken
 coop_xp_wipe                 = -15081508 # add_xp_to_troop with this amount: no experience, level 1 (server patch, golauncher/files.go)
@@ -1654,3 +1671,25 @@ coop_pace_register           = 127  # the patched programs multiply the time of 
 coop_pace_most               = 3
 coop_pace_first              = 994  # C2S_CAMP_ACTION 6: this + 0..3
 coop_pace_host, coop_pace_all = 1, 2 # who may change it
+
+# v63: the kingdoms are told one after the other. All of them at once did not fit into one packet, and a guest saw nothing
+# new until every piece was confirmed (several round trips each time).
+slot_player_coop_politics    = 801  # the next row for him + 1, 0 = nothing told yet
+slot_player_coop_quest_more_ms = 819 # next batch of complete quest records, 0 = caught up
+slot_player_coop_map_seen = 820      # last complete map sent on this connection
+slot_player_coop_map_politics = 823  # v65: coop_politics_signature of that map
+slot_player_coop_map_told    = 8000 # v65: 8000 + center - centers_begin: faction * 65536 + lord + 2, as he knows it
+coop_map_changes_most        = 40   # more changed places than this: the whole map again (then one message has 1649 bits)
+slot_player_coop_world_sent_ms = 821 # avoid sending 244 twice in the same news tick
+slot_player_coop_quest_cursor = 822   # first unsent quest, only when a batch is pending
+slot_player_coop_quest_revision = 8600 # 8600..8855, keyed by the 8-bit quest id. v65: 1000..2092 is the basket of the market
+slot_player_coop_quest_hours = 8300   # 8300..8555
+coop_quest_batch_size = 2
+coop_quest_batch_ms = 300
+slot_player_coop_profile_seen = 803 # 803..818: profile signatures sent to this connection
+slot_player_coop_map_due_ms  = 802  # after HELLO: when the whole map goes to him, 0 = nothing waits
+slot_faction_coop_told       = 541  # of a kingdom: what was told last (state, leader, marshal, relations), + 1 days and damage, + 2 when (ms)
+slot_faction_coop_told_npc   = 544  # the same for a block of 128 lords
+slot_faction_coop_told_player = 560 # fac_kingdom_1, + index: profile that was told last
+slot_faction_coop_told_at    = 547  # fac_kingdom_1: the row that is looked at next
+coop_politics_soft_ms        = 60000 # truce days and war damage change all the time and are told so often

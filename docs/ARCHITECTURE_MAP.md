@@ -23,7 +23,8 @@ Use this index to locate modules without scanning the whole repository.
 - **Entry & HTTP UI:** `main.go`, `main_api.go`, `main_ui.go`, `ui/`
 - **App Lifecycle:** `app_core.go`, `app_setup.go`, `app_worlds.go`, `app_host.go`, `app_campaign_watch.go`, `app_battles.go`, `app_join.go`, `app_game.go`
 - **Files & Patching:** `files_paths.go`, `files_sync.go`, `files_patch.go`, `files_settings.go`, `files_saves.go`, `wse2.go`
-- **Networking & Steam:** `tunnel_types.go`, `tunnel_host.go`, `tunnel_client.go`, `tunnel_loop.go`, `steam.go`, `steam_win_core.go`, `steam_win_lobby.go`, `steam_win_net.go`, `steam_other.go`, `steam_fake.go`, `lan.go`, `udp.go`, `udp_windows.go`, `udp_other.go`
+- **Networking & Steam:** `tunnel_types.go`, `tunnel_host.go`, `tunnel_client.go`, `tunnel_loop.go`, `tunnel_stats.go`, `steam.go`, `steam_win_core.go`, `steam_win_lobby.go`, `steam_win_net.go`, `steam_win_voice.go`, `steam_other.go`, `steam_fake.go`, `lan.go`, `udp.go`, `udp_windows.go`, `udp_other.go`
+- **Scene Voice Chat (v65):** `voice_proto.go`, `voice_hub.go`, `voice_engine.go`, `voice_mixer.go`, `voice_step.go`, `voice_app.go`, `voice_windows.go`, `voice_other.go`
 - **Headless Server & Control:** `headless_udp.go`, `headless_http.go`, `campaign_cmd.go`, `campaign_tick_windows.go`, `campaign_tick_other.go`
 - **Sessions, Diagnostics & Assets:** `session_store.go`, `session_rules.go`, `diagnostics.go`, `connection_metrics.go`, `gameflow.go`, `fonts_parse.go`, `fonts_merge.go`, `texts.go`
 

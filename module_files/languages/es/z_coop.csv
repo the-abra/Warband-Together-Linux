@@ -3177,7 +3177,7 @@ str_coop_v41_pay_ransom|Pagaré {reg10} denares por la libertad de {s55}.
 str_coop_v41_ransom_request|{s53} ofrece {reg10} denares por la libertad de {s55}. ¿Aceptas?
 str_coop_v41_ransom_paid|{s55} es libre. Se ha pagado el rescate de {reg10} denares.
 str_coop_v41_ransom_failed|No se pudo pagar el rescate. No cambió de manos ningún oro.
-str_coop_v41_manhunt|¡Desenvaina la espada! Deja la conversación y enfréntate a él desde el menú de este lugar.
+str_coop_v41_manhunt|¡Desenvaina la espada! El combate empezará en cuanto dejes la conversación.
 str_coop_v41_manhunt_won|El asesino yace muerto a tus pies. El señor que te envió se alegrará de saberlo.
 str_coop_v41_manhunt_lost|Cuando recobras el sentido, el hombre se ha ido y nadie en la aldea ha visto adónde.
 str_coop_v41_alley_won|El mercader suelta el arma y cae de rodillas.
@@ -3360,7 +3360,7 @@ str_coop_v59_siege_heir|{s55} dirige ahora el asedio de {s56}.
 str_coop_v59_rides|(cabalga con {s1})
 str_coop_v59_goods|Enseñadme vuestra mercancía.
 str_coop_v59_no_trade|La caravana no comercia con vos ahora.
-str_coop_v60_waiting|Los dieciséis puestos de este mundo están ocupados. Vuestro personaje está a salvo y os espera; intentadlo más tarde.
+str_coop_v60_waiting|Vuestro personaje está a salvo y os espera, pero este mundo no tiene sitio para él en este momento. Intentadlo más tarde.
 str_coop_v61_runs|{s1} pone el mapa a velocidad {reg1}x.
 str_coop_v61_stops|{s1} ha detenido el mapa.
 str_coop_v61_back|{s1} está en una batalla o una escena; el mapa vuelve a la velocidad normal.

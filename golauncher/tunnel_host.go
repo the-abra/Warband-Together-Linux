@@ -123,7 +123,7 @@ func (t *HostTunnel) Guests() int {
 
 func (t *HostTunnel) loop() {
 	defer close(t.done)
-	lastClean, lastPerf := time.Now(), time.Now()
+	lastClean := time.Now()
 	var lastPump time.Time
 	for {
 		select {
@@ -159,10 +159,6 @@ func (t *HostTunnel) loop() {
 					c.Write(m.Data[sessionHeader:])
 				}
 			}
-		}
-		if time.Since(lastPerf) >= perfEvery {
-			lastPerf = time.Now()
-			t.logPerf()
 		}
 		if time.Since(lastClean) > min(10*time.Second, t.timeout/2) {
 			lastClean = time.Now()
@@ -203,6 +199,13 @@ func (t *HostTunnel) logPerf() {
 			t.log(flow)
 		}
 	}
+}
+
+// VoiceAllowed: only a guest who is in this room now may use its voice.
+func (t *HostTunnel) VoiceAllowed(peer, attempt uint64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.authorized[peer] && attempt != 0 && t.known[peer] == attempt
 }
 
 // forget releases everything a guest holds except the right to come back.

@@ -3385,7 +3385,7 @@ str_coop_v41_pay_ransom|{s55} serbest kalsın diye {reg10} dinar öderim.
 str_coop_v41_ransom_request|{s53}, {s55} serbest kalsın diye {reg10} dinar öneriyor. Kabul ediyor musun?
 str_coop_v41_ransom_paid|{s55} serbest. {reg10} dinar fidye ödendi.
 str_coop_v41_ransom_failed|Fidye ödenemedi. Para el değiştirmedi.
-str_coop_v41_manhunt|Adam kılıcını çekti! Konuşmadan çık, buranın menüsünden onunla dövüş.
+str_coop_v41_manhunt|Adam kılıcını çekti! Konuşmadan çıkar çıkmaz dövüş başlayacak.
 str_coop_v41_manhunt_won|Katil ayaklarının dibinde yatıyor. Seni gönderen lord buna sevinecek.
 str_coop_v41_manhunt_lost|Kendine geldiğinde adam gitmiş, köyde kimse nereye kaçtığını görmemiş.
 str_coop_v41_alley_won|Tüccar silahını bırakıp dizlerinin üstüne çöküyor.
@@ -3587,7 +3587,7 @@ str_coop_v59_siege_heir|{s56} kuşatmasını artık {s55} yönetiyor.
 str_coop_v59_rides|({s1} ile birlikte)
 str_coop_v59_goods|Mallarını göster bakalım.
 str_coop_v59_no_trade|Kervan şu anda seninle ticaret yapmıyor.
-str_coop_v60_waiting|Bu dünyanın on altı yeri de dolu. Karakterin güvende ve seni bekliyor, daha sonra tekrar dene.
+str_coop_v60_waiting|Karakterin güvende ve seni bekliyor, ama bu dünyada şu an ona yer açılamıyor. Daha sonra tekrar dene.
 str_coop_v61_runs|{s1} harita hızını {reg1}x yaptı.
 str_coop_v61_stops|{s1} haritayı durdurdu.
 str_coop_v61_back|{s1} savaşta ya da bir sahnede, harita yeniden normal hızda ilerliyor.

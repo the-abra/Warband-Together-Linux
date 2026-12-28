@@ -2901,7 +2901,7 @@ str_coop_v41_pay_ransom|Je paierai {reg10} deniers pour la liberté de {s55}.
 str_coop_v41_ransom_request|{s53} offre {reg10} deniers pour la liberté de {s55}. Acceptez-vous ?
 str_coop_v41_ransom_paid|{s55} est libre. La rançon de {reg10} deniers a été payée.
 str_coop_v41_ransom_failed|La rançon n'a pas pu être payée. Aucun or n'a changé de mains.
-str_coop_v41_manhunt|Il tire son épée ! Quittez la conversation et affrontez-le depuis le menu de ce lieu.
+str_coop_v41_manhunt|Il tire son épée ! Le combat commence dès que vous quittez la conversation.
 str_coop_v41_manhunt_won|Le meurtrier gît mort à vos pieds. Le seigneur qui vous a envoyé sera heureux de l'apprendre.
 str_coop_v41_manhunt_lost|Quand vous reprenez vos esprits, l'homme a disparu et personne au village n'a vu où il est allé.
 str_coop_v41_alley_won|Le marchand lâche son arme et tombe à genoux.
@@ -3084,7 +3084,7 @@ str_coop_v59_siege_heir|{s55} mène désormais le siège de {s56}.
 str_coop_v59_rides|(chevauche avec {s1})
 str_coop_v59_goods|Montrez-moi vos marchandises.
 str_coop_v59_no_trade|La caravane ne commerce pas avec vous pour le moment.
-str_coop_v60_waiting|Les seize places de ce monde sont prises. Votre personnage est en sécurité et vous attend, réessayez plus tard.
+str_coop_v60_waiting|Votre personnage est en sécurité et vous attend, mais ce monde n'a pas de place pour lui pour le moment. Réessayez plus tard.
 str_coop_v61_runs|{s1} règle la vitesse de la carte sur {reg1}x.
 str_coop_v61_stops|{s1} a arrêté la carte.
 str_coop_v61_back|{s1} est dans une bataille ou une scène, la carte reprend sa vitesse normale.

@@ -20,6 +20,12 @@ _OLD_ARRAYS = ((120, slot_faction_truce_days_with_factions_begin),
                (140, slot_faction_war_damage_inflicted_on_factions_begin))
 
 
+def coop_fief_mix(sig, faction, lord):
+  # Both the scan and the snapshot use the raw values, before encoding unassigned lords.
+  return [(val_mul, sig, 31), (val_add, sig, faction),
+          (val_mul, sig, 31), (val_add, sig, lord), (val_mod, sig, 1000003)]
+
+
 def _players(party=":p"):
   return [(store_add, ":pl_end", "p_coop_player_00", coop_max_players),
           (try_for_range, party, "p_coop_player_00", ":pl_end")]
@@ -65,6 +71,8 @@ coop_packageb_scripts = [
         (assign, ":home", ":kingdom"),
       (try_end),
       (party_slot_eq, ":party", slot_party_coop_captive, 0),
+      (store_faction_of_party, ":now", ":party"),
+      (neq, ":now", ":home"), # v65: the engine tells every player each time, also when nothing changes
       (party_set_faction, ":party", ":home"),
     (try_end),
     (assign, reg0, ":home"),
@@ -207,21 +215,26 @@ coop_packageb_scripts = [
       (try_for_range, ":center", centers_begin, centers_end),
         (store_faction_of_party, ":fac", ":center"),
         (party_get_slot, ":lord", ":center", slot_town_lord),
-        (val_mul, ":sig", 31),
-        (val_add, ":sig", ":fac"),
-        (val_mul, ":sig", 31),
-        (val_add, ":sig", ":lord"),
-        (val_mod, ":sig", 1000003),
+  ] + coop_fief_mix(":sig", ":fac", ":lord") + [
       (try_end),
       (call_script, "script_coop_politics_signature", ":sig"), (assign, ":sig", reg0),
       (val_add, ":sig", 1000004), # never 0
-      (neq, ":sig", "$g_coop_fief_sig"),
       (assign, ":old", "$g_coop_fief_sig"),
       (assign, "$g_coop_fief_sig", ":sig"),
-      (neq, ":old", 0),
       (try_for_players, ":player", 1),
         (player_is_active, ":player"),
         (player_slot_ge, ":player", slot_player_coop_state, coop_state_hello_ok),
+        # A player may have received a different snapshot between scans, even before the first scan.
+        (player_get_slot, ":seen", ":player", slot_player_coop_map_seen),
+        (try_begin), (eq, ":seen", 0), (assign, ":seen", ":old"), (try_end),
+        (neq, ":seen", 0),
+        # v65: two owners can give the same signature. Whoever has the map is compared place by place, whatever it says.
+        (assign, reg0, 0),
+        (try_begin), (neq, ":old", 1), (call_script, "script_coop_server_send_map_changes", ":player", ":sig"), (try_end),
+        (eq, reg0, 0),
+        (this_or_next|eq, ":old", 1), # forced refresh includes names and other non-map changes
+        (this_or_next|player_slot_ge, ":player", slot_player_coop_map_seen, 1), # a kingdom rose or fell, or too many places
+        (neq, ":seen", ":sig"),
         (call_script, "script_coop_server_send_world_fiefs", ":player"),
       (try_end),
     (try_end),
@@ -419,9 +432,9 @@ coop_packageb_scripts = [
       (str_store_faction_name, s56, ":fac"),
       (str_store_string, s61, "@[CONQUEST] {s55} has been captured by {s56}!"),
   ] + _tell_all() + [
-      (assign, "$g_coop_fief_sig", 1), # send the new map at once
-      (assign, "$g_coop_fief_ms", -4000),
+      (assign, "$g_coop_fief_ms", -4000), # v65: at once, but only what changed. A new kingdom brings the whole map.
       (call_script, "script_coop_server_faction_tick"),
+      (call_script, "script_coop_siege_show"), # the whole map used to bring message 244 along
       (assign, reg1, ":center"), (assign, reg2, ":fac"), (assign, reg3, ":winner"),
       (str_store_string, s60, "@[COOP] FETIH: merkez=#{reg1} fraksiyon={reg2} parti=#{reg3}"),
       (call_script, "script_coop_server_log"),

@@ -176,7 +176,8 @@ coop_v41_scripts = [
       (party_slot_eq, ":center", slot_town_lord, ":troop"),
       (val_add, ":weight", 1), (try_begin), (is_between, ":center", towns_begin, towns_end), (val_add, ":weight", 1), (try_end),
       (party_get_slot, ":rent", ":center", slot_center_accumulated_rents), (party_get_slot, ":toll", ":center", slot_center_accumulated_tariffs),
-      (val_add, ":rent", ":toll"), (val_max, ":rent", 0), (val_add, ":total", ":rent"),
+      (assign, ":limit", coop_rent_limit), (try_begin), (is_between, ":center", towns_begin, towns_end), (val_mul, ":limit", 2), (try_end),
+      (val_add, ":rent", ":toll"), (val_max, ":rent", 0), (val_min, ":rent", ":limit"), (val_add, ":total", ":rent"), # as on pay day
       (str_store_party_name, s2, ":center"), (assign, reg1, ":rent"), (str_store_string, s1, "str_coop_v41_budget_estate"),
       (is_between, ":center", walled_centers_begin, walled_centers_end),
       (call_script, "script_coop_party_native_wages", ":center"), (store_div, ":wage", reg0, 2), (val_add, ":garrisons", ":wage"),
@@ -206,7 +207,10 @@ coop_v41_scripts = [
       (call_script, "script_coop_mercenary_rates", ":party"), (gt, reg1, 0), (val_add, ":total", reg1),
       (str_store_string, s1, "str_coop_v41_budget_service"),
     (try_end),
+    # v62c: coop_field_wages begins a new week. A look at the report must not take the days in a town from him.
+    (party_get_slot, ":rested", ":party", slot_party_coop_rest_days),
     (call_script, "script_coop_field_wages", ":party"), (assign, ":wages", reg0), (val_sub, ":total", ":wages"),
+    (party_set_slot, ":party", slot_party_coop_rest_days, ":rested"),
     (assign, reg1, ":wages"), (str_store_string, s1, "str_coop_v41_budget_wages"),
     (try_begin), (gt, ":garrisons", 0), (val_sub, ":total", ":garrisons"), (assign, reg1, ":garrisons"), (str_store_string, s1, "str_coop_v41_budget_garrisons"), (try_end),
     (try_begin),
@@ -1512,7 +1516,7 @@ coop_v41_scripts = [
       (val_sub, ":banner", banner_scene_props_begin), (val_add, ":banner", banner_map_icons_begin),
       (party_set_banner_icon, ":place", ":banner"),
     (try_end),
-    (assign, "$g_coop_fief_sig", 1), (assign, "$g_coop_fief_ms", -4000),
+    (assign, "$g_coop_fief_ms", -4000), # v65: at once, but only what changed
   ]),
 
   # Once an hour of the campaign: questions that wait too long, and kings of the game who made up their mind.
@@ -1880,7 +1884,7 @@ coop_v41_strings = [
   ("coop_v41_ransom_request", "{s53} offers {reg10} denars for the freedom of {s55}. Do you accept?"),
   ("coop_v41_ransom_paid", "{s55} is free. The ransom of {reg10} denars has been paid."),
   ("coop_v41_ransom_failed", "The ransom could not be paid. No gold has changed hands."),
-  ("coop_v41_manhunt", "He draws his sword! Leave the talk and fight him from the menu of this place."),
+  ("coop_v41_manhunt", "He draws his sword! The fight begins as soon as you leave the talk."),
   ("coop_v41_manhunt_won", "The murderer lies dead at your feet. The lord who sent you will be glad to hear of it."),
   ("coop_v41_manhunt_lost", "When you come to your senses the man is gone, and nobody in the village has seen where he went."),
   ("coop_v41_alley_won", "The merchant drops his weapon and falls to his knees."),

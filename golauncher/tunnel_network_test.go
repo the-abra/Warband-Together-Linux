@@ -128,6 +128,55 @@ func TestTunnelSyntheticNetwork(t *testing.T) {
 	t.Logf("auth_count=%d reliability_mismatches=%d", link.authCount, link.badMode)
 }
 
+// The report lines go to a file. A slow disk (or a virus scanner holding the file) must not hold back the
+// players' packets while a line is written.
+func TestReportLinesDoNotStallTheTunnel(t *testing.T) {
+	for _, slowSide := range []string{"host", "guest"} {
+		t.Run(slowSide, func(t *testing.T) {
+			backend := echoBackend(t, 1)
+			reservation := localSocket(t)
+			port := localPort(reservation)
+			reservation.Close()
+			writing, release := make(chan struct{}, 1), make(chan struct{})
+			logger := func(side string) func(string) {
+				return func(line string) {
+					if side != slowSide || !strings.HasPrefix(line, "[TUNEL-PERF]") {
+						return
+					}
+					select {
+					case writing <- struct{}{}:
+					default:
+					}
+					<-release
+				}
+			}
+			link := newSimulatedLink()
+			host := NewHostTunnel(simulatedSteam{id: 1, link: link}, backend, "", nil, logger("host"))
+			host.perf = 100 * time.Millisecond
+			host.Start()
+			t.Cleanup(host.Stop)
+			client := NewClientTunnel(simulatedSteam{id: 2, link: link}, 1, port, "", nil, logger("guest"))
+			client.perf = 100 * time.Millisecond
+			if code, err := client.ConnectAndStart(2 * time.Second); err != nil {
+				t.Fatalf("authentication failed: %s %v", code, err)
+			}
+			t.Cleanup(client.Stop)
+			t.Cleanup(func() { close(release) }) // runs first: Stop waits for the writer
+			if stats := sampleUDP(t, port, 5, 1, time.Second); stats.Received != 5 {
+				t.Fatalf("no traffic before the report: %+v", stats)
+			}
+			select {
+			case <-writing:
+			case <-time.After(3 * time.Second):
+				t.Fatal("no report line")
+			}
+			if stats := sampleUDP(t, port, 20, 1, time.Second); stats.Received != 20 {
+				t.Fatalf("packets wait for the report line: %+v", stats)
+			}
+		})
+	}
+}
+
 // A scene server that is down when the first packet arrives must still be able
 // to answer on the same mapping once it has started.
 func TestHostTunnelSurvivesBackendRestart(t *testing.T) {

@@ -51496,4 +51496,10 @@ from module_coop_v60 import coop_v60_scripts
 scripts += coop_v60_scripts
 from module_coop_v61 import coop_v61_scripts
 scripts += coop_v61_scripts
+from module_coop_profiles import coop_politics_scripts_v63 # append only
+scripts += coop_politics_scripts_v63
+from module_coop_v60 import coop_v64_scripts # append only
+scripts += coop_v64_scripts
+from module_coop_battle import coop_v65_scripts # append only
+scripts += coop_v65_scripts
 widen(scripts) # COOP v56: last, behind every list

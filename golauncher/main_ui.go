@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 )
 
 func registerAPI(mux *http.ServeMux, a *App) {
@@ -76,6 +77,7 @@ func registerAPI(mux *http.ServeMux, a *App) {
 			"lang":          a.settings.Lang,
 			"direct":        a.settings.Direct,
 			"lan":           a.settings.LAN,
+			"voice":         a.voice.view(time.Now()),
 			"lan_rooms":     a.lanRooms,
 			"lan_busy":      a.lanBusy,
 			"lan_asked":     a.lanAsked,
@@ -141,6 +143,14 @@ func registerAPI(mux *http.ServeMux, a *App) {
 		a.mu.Unlock()
 		a.steam.SetDirect(r.On) // counts for the next connection
 		a.logf("[STEAM] Dogrudan baglanti: %v", r.On)
+		return nil
+	})
+	post("/api/voice", func(r req) interface{} { a.SetVoice(r.On, r.Key, r.Volume, r.Hold); return nil })
+	post("/api/voice/test", func(r req) interface{} { a.voice.startTest(time.Now()); return nil })
+	post("/api/voice/mute", func(r req) interface{} {
+		if id, err := strconv.ParseUint(r.ID, 10, 8); err == nil {
+			a.voice.mute(uint8(id), r.On)
+		}
 		return nil
 	})
 	post("/api/lan", func(r req) interface{} { a.setLAN(r.On); return nil })

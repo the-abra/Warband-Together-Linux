@@ -9,7 +9,7 @@ import (
 func (t *ClientTunnel) loop() {
 	defer close(t.done)
 	lastPing, lastPong := time.Now(), time.Now() // lastPong: anything heard from the host
-	lastClean, lastPerf, lastReset := time.Now(), time.Now(), time.Now()
+	lastClean, lastReset := time.Now(), time.Now()
 	var lastPump time.Time
 	state := "ok"
 	var impairedSince, reauthSince time.Time
@@ -99,13 +99,6 @@ func (t *ClientTunnel) loop() {
 				t.steam.Send(t.host, controlMessage(t.attempt, "PING"), chCtrl, true)
 			}
 		}
-		if time.Since(lastPerf) >= perfEvery {
-			lastPerf = time.Now()
-			t.log(t.stats.line(t.steam, t.host))
-			if flow := t.stats.flow.line(); flow != "" {
-				t.log(flow)
-			}
-		}
 		if time.Since(lastClean) >= 10*time.Second {
 			lastClean = time.Now()
 			t.mu.Lock()
@@ -145,6 +138,13 @@ func (t *ClientTunnel) loop() {
 		if got == 0 {
 			time.Sleep(1 * time.Millisecond)
 		}
+	}
+}
+
+func (t *ClientTunnel) logPerf() {
+	t.log(t.stats.line(t.steam, t.host))
+	if flow := t.stats.flow.line(); flow != "" {
+		t.log(flow)
 	}
 }
 

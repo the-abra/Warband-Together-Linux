@@ -22,10 +22,10 @@ var uiFS embed.FS
 
 var uiAddr = netCfg.UIAddr
 
-const appVersion = "v62"
+const appVersion = "v65"
 
 // The package a player runs. Packages of one protocol look alike otherwise.
-const buildName = "v62"
+const buildName = "v65"
 
 // Only packages for testers offer test worlds with the cheat menu:
 // go build -ldflags "-H=windowsgui -X main.testBuild=1"
@@ -214,4 +214,7 @@ type req struct {
 	Lang     string `json:"lang"`
 	Root     string `json:"root"`
 	Rules    *Rules `json:"rules"`
+	Key      string `json:"key"`
+	Volume   int    `json:"volume"`
+	Hold     bool   `json:"hold"`
 }

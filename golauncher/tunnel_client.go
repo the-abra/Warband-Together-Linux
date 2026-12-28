@@ -184,6 +184,7 @@ type ClientTunnel struct {
 	stats       sendStats
 	ping        time.Duration
 	weak, lost  time.Duration
+	perf        time.Duration // how often the report lines are written
 
 	steam               Steam
 	host                uint64
@@ -204,7 +205,7 @@ type ClientTunnel struct {
 }
 
 func NewClientTunnel(s Steam, host uint64, port int, password string, extra []int, log func(string)) *ClientTunnel {
-	return &ClientTunnel{ping: pingEvery, weak: weakAfter, lost: lostAfter, steam: s, host: host, chans: buildChannelMap(port, extra), password: password, log: log,
+	return &ClientTunnel{ping: pingEvery, weak: weakAfter, lost: lostAfter, perf: perfEvery, steam: s, host: host, chans: buildChannelMap(port, extra), password: password, log: log,
 		socks: map[int]localUDP{}, addrs: map[[2]int]*net.UDPAddr{}}
 }
 

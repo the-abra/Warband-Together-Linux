@@ -150,6 +150,11 @@ func (t *ClientTunnel) ConnectAndStart(timeout time.Duration) (string, error) {
 		}()
 	}
 	go t.loop()
+	t.readers.Add(1)
+	go func() {
+		defer t.readers.Done()
+		every(t.perf, t.stop, t.logPerf)
+	}()
 	t.log("[TUNEL-ISTEMCI] Baglandi")
 	t.log(fmt.Sprintf("[COOP-PERF] stage=11 auth_ms=%d tunnel_ms=%d bound_ports=%d required_ports=%d",
 		authElapsed.Milliseconds(), time.Since(t0).Milliseconds(), len(t.socks), len(t.chans)))

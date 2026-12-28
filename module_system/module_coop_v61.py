@@ -197,4 +197,38 @@ coop_v61_strings = [
   ("coop_v61_busy", "The map cannot run faster while {s1} is in a battle or in a scene."),
   ("coop_v61_host", "Only the host of this world may change the speed of the map."),
 ]
-coop_v61_scripts = _server + _client
+# v63, append only. Native remove_cattles_if_herd_is_close_to_party for a player: it spares the herd that anybody has to drive
+# somewhere, the Native lines know one such herd. INPUT: party that gets the cattle, how many. OUTPUT: reg0
+_herds = [
+  ("coop_herd_arrives", [
+    (store_script_param, ":to", 1), (store_script_param, ":wanted", 2),
+    (assign, ":left", ":wanted"),
+    (store_add, ":pl_end", "p_coop_player_00", coop_max_players),
+    (try_for_parties, ":herd"),
+      (gt, ":left", 0),
+      (party_slot_eq, ":herd", slot_party_type, spt_cattle_herd),
+      (store_distance_to_party_from_party, ":distance", ":herd", ":to"), (lt, ":distance", 3),
+      (assign, ":errand", 0),
+      (try_for_range, ":party", "p_coop_player_00", ":pl_end"),
+        (eq, ":errand", 0), (party_slot_ge, ":party", slot_party_coop_owner_uid, 1),
+        (call_script, "script_coop_life_center", ":party", "qst_move_cattle_herd", slot_quest_target_party),
+        (eq, reg0, ":herd"),
+        (assign, ":errand", 1),
+      (try_end),
+      (eq, ":errand", 0),
+      (party_count_members_of_type, ":n", ":herd", "trp_cattle"),
+      (try_begin),
+        (le, ":n", ":left"), (remove_party, ":herd"),
+      (else_try),
+        (assign, ":n", ":left"), (party_remove_members, ":herd", "trp_cattle", ":n"),
+      (try_end),
+      (val_sub, ":left", ":n"),
+      (party_slot_eq, ":to", slot_party_type, spt_village),
+      (party_get_slot, ":cattle", ":to", slot_village_number_of_cattle), (val_add, ":cattle", ":n"),
+      (party_set_slot, ":to", slot_village_number_of_cattle, ":cattle"),
+    (try_end),
+    (store_sub, reg0, ":wanted", ":left"),
+  ]),
+]
+
+coop_v61_scripts = _server + _client + _herds

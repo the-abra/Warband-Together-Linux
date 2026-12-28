@@ -96,6 +96,10 @@ type App struct {
 	lanTried                 time.Time  // pollLoop only
 	lanRooms                 []Lobby
 	lanBusy, lanAsked        bool
+
+	voice       *voiceEngine
+	voiceNumber uint32   // of the game that runs: the scene server knows its player by it
+	voiceOwn    [][]byte // voiceLoop only: what the host himself says
 }
 
 type battleBackoff struct {
@@ -148,6 +152,11 @@ func NewApp(root, exeDir string) *App {
 	a := &App{root: root, exeDir: exeDir, steam: newSteam(), battleCmds: map[int]*procHandle{},
 		battleRetry: map[int]battleBackoff{}, stopPoll: make(chan struct{})}
 	a.settings = loadSettings(root)
+	if a.settings.VoiceVolume == 0 {
+		a.settings.VoiceVolume = 100
+	}
+	a.voice = newVoiceEngine(a.steam, openVoiceOut, voicePressed)
+	a.voice.configure(a.settings.Voice, a.settings.VoiceKey, a.settings.VoiceVolume, a.settings.VoiceHold)
 	trimLauncherLog()
 	a.loadSessions()
 	a.status = Status{Key: "st_idle"}

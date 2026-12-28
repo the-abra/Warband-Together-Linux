@@ -124,6 +124,7 @@ func (a *App) Setup() {
 	a.refreshFriends()
 	a.setStatus("st_idle", "")
 	go a.pollLoop()
+	go a.voiceLoop()
 }
 
 func (a *App) setSetupFailure(key, filename string) {
