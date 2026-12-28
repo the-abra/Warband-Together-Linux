@@ -1,0 +1,17 @@
+{
+  "protocol": 65,
+  "build": "v65",
+  "save_version": 1601,
+  "default_wse2": "1.1.5.8",
+  "supported_wse2": [
+    "1.1.5.8",
+    "1.1.5.9"
+  ],
+  "wse2_releases": {
+    "1.1.5.8": {
+      "client_sha256": "deee000a11e534acbc8d768896b3dbb8df14041759568c51b14f8317748bfeda",
+      "server_sha256": "fb06a2a39de838f699f30236194d62d313f3803dfc23439b319d470cec505000",
+      "battle_sha256": "ae9bcf66b39e1f22c322f16ab365608da0def5fb1bca29cb8fc0ba116fb2faa3"
+    }
+  }
+}

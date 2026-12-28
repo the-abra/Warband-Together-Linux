@@ -82,4 +82,4 @@ A cooperative multiplayer campaign mod for **Mount & Blade: Warband** powered by
 
 Original co-op scripts, Go launcher, Lua IPC & translation modules, localization tooling, and custom assets are created by **OmerF-CS** and licensed under **[CC BY-NC-SA 4.0](LICENSE)**.
 
-Third-party components (Mount & Blade: Warband Native Module System, WSE2, Steamworks SDK, Go standard library) retain their respective licenses; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Third-party components (Mount & Blade: Warband Native Module System, WSE2, Steamworks SDK, Go standard library) retain their respective licenses; see [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md).

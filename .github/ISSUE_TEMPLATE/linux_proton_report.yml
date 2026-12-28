@@ -1,0 +1,35 @@
+name: Linux / Proton GE Report
+description: Report compatibility issues with Proton GE, Wine, Steam Deck, or Docker server
+labels: ["linux", "proton"]
+body:
+  - type: input
+    id: distro
+    attributes:
+      label: Linux Distro & Kernel
+      placeholder: Arch / Fedora 41 / Ubuntu 24.04 / SteamOS
+    validations:
+      required: true
+  - type: input
+    id: proton
+    attributes:
+      label: Proton GE / Wine Version
+      placeholder: GE-Proton9-20 / wine-9.x
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Client (Proton GE)
+        - Host (Proton GE)
+        - Headless Dedicated Server (Docker)
+        - Headless Dedicated Server (systemd / VM)
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Issue Details & Logs
+    validations:
+      required: true

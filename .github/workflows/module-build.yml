@@ -1,0 +1,62 @@
+name: Module Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: module-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  module-build:
+    name: module-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Python 2.7 for Warband Module System
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python2 || true
+          if ! command -v python2 >/dev/null 2>&1; then
+            echo "::warning::python2 package unavailable on runner; skipping legacy 2.7 compile"
+            echo "HAS_PY2=0" >> "$GITHUB_ENV"
+          else
+            python2 --version
+            echo "HAS_PY2=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Check protocol documentation sync on network constant changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if grep -qE '^[+-]coop_ev_' < <(git diff "$BASE_SHA" "$HEAD_SHA" -- module_system/module_coop_constants.py); then
+            if ! grep -qx 'docs/PROTOCOL.md' < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA"); then
+              echo "::warning::coop_ev_* constants changed without updating docs/PROTOCOL.md"
+            fi
+          fi
+
+      - name: Run Python 2.7 simulator and module compile
+        if: env.HAS_PY2 == '1'
+        env:
+          ALLOW_MISSING_NATIVE_MAP: "1"
+        run: |
+          python2 -B tools/test_coop_phase_ab.py
+          python3 -B tools/validate_release.py compile

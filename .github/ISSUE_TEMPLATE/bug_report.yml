@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a gameplay, launcher, sync, or server crash bug
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Mod / Launcher Version
+      placeholder: v62
+    validations:
+      required: true
+  - type: input
+    id: wse2
+    attributes:
+      label: WSE2 Version
+      placeholder: 1.1.5.8
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Platform
+      options:
+        - Windows 10/11
+        - Linux (Proton GE)
+        - Linux Headless Docker/VM
+        - Steam Deck
+        - macOS (Wine)
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: 1. Start world...\n2. Guest joins...\n3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Diagnostics (remove any personal info)
+    validations:
+      required: false

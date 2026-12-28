@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+# Prevent accidental direct pushes to main
+branch="$(git symbolic-ref --short -q HEAD || true)"
+if [[ "$branch" == "main" && "${ALLOW_MAIN_PUSH:-0}" != "1" ]]; then
+  echo "FAIL: Direct push to 'main' is blocked. Open a Pull Request instead (override: ALLOW_MAIN_PUSH=1)." >&2
+  exit 1
+fi
+
+# Fast test suite before push
+if command -v go >/dev/null 2>&1; then
+  (cd golauncher && go vet -unsafeptr=false ./... && go test -vet=off ./...)
+fi
+python3 -B tools/check_versions.py
+python3 -B tools/test_connection_metrics.py
+if [[ -f "../lua5164.dll" || -f "$HOME/lua5164.dll" ]]; then
+  python3 -B tools/test_coop_ipc_features.py
+  python3 -B tools/test_coop_ipc_slots.py
+fi

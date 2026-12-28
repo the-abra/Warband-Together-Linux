@@ -1,0 +1,61 @@
+name: Security and Hygiene
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hygiene-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene-and-security:
+    name: hygiene-and-security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Run repository hygiene and Lua sandbox checks
+        run: python3 -B tools/check_repo_hygiene.py
+
+      - name: Verify config/version.json single source of truth
+        run: python3 -B tools/check_versions.py
+
+      - name: Verify JSON config sync and AIDD file size limits
+        run: |
+          python3 -B tools/generate_config.py --check
+          python3 -B tools/check_file_limits.py
+
+      - name: Validate Lua syntax
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.1 shellcheck
+          while IFS= read -r -d '' f; do
+            luac5.1 -p "$f"
+          done < <(find module_files/lua -name '*.lua' -print0)
+
+      - name: Validate shell scripts
+        run: |
+          while IFS= read -r -d '' f; do
+            bash -n "$f"
+            shellcheck "$f"
+          done < <(find start-coop.sh .githooks tools deploy -type f \( -name '*.sh' -o -path './.githooks/*' \) -print0 2>/dev/null)
+
+      - name: Run gitleaks secret scan
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
