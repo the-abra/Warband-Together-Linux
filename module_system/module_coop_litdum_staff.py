@@ -344,17 +344,25 @@ coop_litdum_menus = [
    ]),
 ]
 
-coop_litdum_dialogs = [
-  [trp_litdum_chamberlain, "start", [],
-   "My lord, I keep your treasury ledgers and tax rates in order.", "litdum_chamb_menu", []],
-  [trp_litdum_chamberlain|plyr, "litdum_chamb_menu", [],
-   "Open the treasury hall.", "close_window", [(jump_to_menu, "mnu_coop_litdum_chamberlain")]],
-  [trp_litdum_constable, "start", [],
-   "Commander, your recruits and patrols await your orders.", "litdum_const_menu", []],
-  [trp_litdum_constable|plyr, "litdum_const_menu", [],
-   "Inspect the garrison hall.", "close_window", [(jump_to_menu, "mnu_coop_litdum_constable")]],
-  [trp_litdum_chancellor, "start", [],
-   "Your grace, our envoys stand ready to carry your seal.", "litdum_chanc_menu", []],
-  [trp_litdum_chancellor|plyr, "litdum_chanc_menu", [],
-   "Review diplomatic options.", "close_window", [(jump_to_menu, "mnu_coop_litdum_chancellor")]],
-]
+def get_coop_litdum_dialogs():
+  """Build dialogs lazily so process_strings/process_init succeed before ID_troops updates."""
+  import ID_troops as _id_troops
+  if not hasattr(_id_troops, "trp_litdum_chamberlain"):
+    return []
+  chamb = _id_troops.trp_litdum_chamberlain
+  const = _id_troops.trp_litdum_constable
+  chanc = _id_troops.trp_litdum_chancellor
+  return [
+    [chamb, "start", [],
+     "My lord, I keep your treasury ledgers and tax rates in order.", "litdum_chamb_menu", []],
+    [chamb|plyr, "litdum_chamb_menu", [],
+     "Open the treasury hall.", "close_window", [(jump_to_menu, "mnu_coop_litdum_chamberlain")]],
+    [const, "start", [],
+     "Commander, your recruits and patrols await your orders.", "litdum_const_menu", []],
+    [const|plyr, "litdum_const_menu", [],
+     "Inspect the garrison hall.", "close_window", [(jump_to_menu, "mnu_coop_litdum_constable")]],
+    [chanc, "start", [],
+     "Your grace, our envoys stand ready to carry your seal.", "litdum_chanc_menu", []],
+    [chanc|plyr, "litdum_chanc_menu", [],
+     "Review diplomatic options.", "close_window", [(jump_to_menu, "mnu_coop_litdum_chancellor")]],
+  ]

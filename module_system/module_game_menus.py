@@ -3012,7 +3012,7 @@ game_menus = [
        [(jump_to_menu, "mnu_camp_action"),
         ]
        ),
-      ("camp_litdum_staff",[],"Litdum Hall (Staff & Elite Recruits).",
+      ("coop_litdum_staff",[],"Litdum Hall (Staff & Elite Recruits).",
        [(jump_to_menu, "mnu_coop_litdum_hub"),
         ]
        ),
