@@ -24,6 +24,8 @@ This configures `core.hooksPath=.githooks` to run:
 - **Types:** `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`, `chore`, `revert`
 - **Scopes:** `module`, `coop`, `lua`, `ipc`, `launcher`, `tunnel`, `ui`, `fonts`, `i18n`, `tools`, `linux`, `proton`, `docker`, `server`, `ci`, `release`, `docs`, `deps`, `version`
 - **Rules:** lowercase start, imperative mood, no trailing period, header ≤ 72 chars.
+- **Detailed commit body:** leave a blank line after the header; for non-trivial changes include **Why** (root cause / motivation), **What** (key files and behavior changes), and **Verification** (exact checks run and any skipped seams).
+- **Atomic commits:** one logical change per commit; never bypass hooks (`--no-verify`) or bundle unrelated work.
 - **Breaking protocol/save changes:** add `!` (`feat(tunnel)!: ...`) and a `BREAKING CHANGE:` footer, and update `config/version.json`.
 
 ## 3. Branch Naming
