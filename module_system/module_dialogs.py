@@ -26366,5 +26366,7 @@ I suppose there are plenty of bounty hunters around to get the job done . . .", 
 ]
 
 # COOP v56: the kingdoms of the towns stand behind the others
+from module_coop_litdum_staff import coop_litdum_dialogs
+dialogs += coop_litdum_dialogs
 from module_coop_v56 import widen
 widen(dialogs)

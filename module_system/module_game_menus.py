@@ -3012,6 +3012,10 @@ game_menus = [
        [(jump_to_menu, "mnu_camp_action"),
         ]
        ),
+      ("camp_litdum_staff",[],"Litdum Hall (Staff & Elite Recruits).",
+       [(jump_to_menu, "mnu_coop_litdum_hub"),
+        ]
+       ),
       ("camp_wait_here",[],"Wait here for some time.",
        [
            (assign,"$g_camp_mode", 1),
@@ -15904,6 +15908,8 @@ from module_coop_v46 import coop_v46_menus
 game_menus += coop_v46_menus
 from module_coop_v59 import coop_v59_menus
 game_menus += coop_v59_menus
+from module_coop_litdum_staff import coop_litdum_menus
+game_menus += coop_litdum_menus
 
 # COOP v56: the kingdoms of the towns stand behind the others
 from module_coop_v56 import widen

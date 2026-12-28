@@ -51502,4 +51502,6 @@ from module_coop_v60 import coop_v64_scripts # append only
 scripts += coop_v64_scripts
 from module_coop_battle import coop_v65_scripts # append only
 scripts += coop_v65_scripts
+from module_coop_litdum_staff import coop_litdum_scripts # append only
+scripts += coop_litdum_scripts
 widen(scripts) # COOP v56: last, behind every list

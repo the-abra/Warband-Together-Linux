@@ -1888,3 +1888,6 @@ g_coop_pace_who
 g_coop_pace_told
 g_coop_st_go
 g_coop_nm_wait
+g_coop_litdum_actor
+g_coop_litdum_target
+g_coop_litdum_status
