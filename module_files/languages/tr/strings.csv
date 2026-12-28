@@ -3593,3 +3593,15 @@ str_coop_v61_stops|{s1} haritayı durdurdu.
 str_coop_v61_back|{s1} savaşta ya da bir sahnede, harita yeniden normal hızda ilerliyor.
 str_coop_v61_busy|{s1} savaşta ya da bir sahnedeyken harita hızlandırılamaz.
 str_coop_v61_host|Harita hızını yalnızca bu dünyayı kuran oyuncu değiştirebilir.
+str_litdum_staff_ready|Görevli atandı.
+str_litdum_staff_already|Bu görevli zaten atanmış.
+str_litdum_need_staff|Önce bu görevliyi atamalısın.
+str_litdum_not_enough_gold|Yeterli dinarın yok.
+str_litdum_treasury_cap|Hazine sınırına ulaşıldı.
+str_litdum_treasury_empty|Hazinede bu kadar dinar yok.
+str_litdum_party_full|Birliğinde yeterli boş yer yok.
+str_litdum_patrol_cap|En fazla aktif devriye sayısına ulaşıldı.
+str_litdum_envoy_cooldown|Elçin hâlâ yolda.
+str_litdum_envoy_sent|Diplomatik hediye ulaştırıldı (+8 ilişki).
+str_litdum_tax_updated|Vergi oranı güncellendi.
+str_litdum_recruits_added|Yeni askerler birliğine katıldı.

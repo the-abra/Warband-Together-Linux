@@ -49,4 +49,5 @@ Use this index to locate modules without scanning the whole repository.
 - `check_commits.py`: Enforces Conventional Commits and branch naming
 - `check_repo_hygiene.py`: Blocks secrets, binaries, `map.txt`, forbidden Lua calls, and locale drift
 - `validate_release.py` & `release_manifest.py`: Cross-platform module build & release manifest verification
+- `litdum_parser.py`, `import_litdum_pack.py`, `generate_litdum_modules.py`, `check_litdum_pack.py`, `test_litdum_pack.py`: Optional Diplomacy 4.litdum Reloaded! pack importer, generator, validator, and tests
 - `ipc_test_harness.py`, `test_coop_ipc_slots.py`, `test_coop_ipc_features.py`: LuaJIT/DLL IPC tests
