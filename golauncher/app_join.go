@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"time"
 )
@@ -64,16 +63,6 @@ func (a *App) LaunchGame() string {
 	}
 	cursor := newClientLogCursor(clientMetricPath(a.root))
 	started := time.Now()
-	if steamLaunchEnabled(os.Getenv) {
-		reqFile := os.Getenv("COOP_STEAM_REQ_FILE")
-		if err := writeSteamLaunchRequest(reqFile, args); err != nil {
-			a.logf("[STEAM] Istek yazilamadi, dogrudan baslatiliyor: %v", err)
-		} else {
-			a.logf("[STEAM] Oyun Steam uzerinden baslatiliyor: %s", steamLaunchURI(appIDWarband))
-			a.recordDiagnostic("game_steam_launch", 0)
-			return "ok"
-		}
-	}
 	cmd, err := startGameProcess(a.path(clientExe), args, a.root)
 	if err != nil {
 		a.logf("Oyun baslatilamadi: %v", err)

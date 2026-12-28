@@ -30,9 +30,11 @@ Betik, `Modules/Native/map.txt` eksikse yasal yerel kopyanızı `Modules/CoopCam
 make start
 ```
 
-### Steam Üzerinden Başlatma (`steam://rungameid/48700`)
+### Steam Üzerinden Başlatma (Tek `AppID 48700` Oturumu)
 
-Oyunun **doğrudan Steam istemcisi üzerinden** (Steam Overlay, oyun süresi ve Steam Play ile) açılmasını istiyorsan:
+Steam aynı anda tek bir `AppID 48700` süreç ağacına izin verir. `CoopCampaignLauncher.exe` zaten `SteamAppId=48700` ile bağlandığı için, launcher çalışırken ikinci kez `steam://rungameid/48700` çağırmak *"Game already running"* hatası verir.
+
+Doğru mimari: **Steam'in kendisi launcher'ı başlatsın**, launcher da **Open Game** ile `mb_warband_wse2_x64_coop5.exe`'yi aynı Steam + Proton 9.0 oturumunun içinde açsın:
 
 1. Steam'de **Mount & Blade: Warband → Özellikler → Başlatma Seçenekleri** alanına şu satırı bir kez yapıştır:
    ```text
@@ -40,11 +42,8 @@ Oyunun **doğrudan Steam istemcisi üzerinden** (Steam Overlay, oyun süresi ve 
    ```
    *(Kendi yolunu görmek için: `make steam-option`)*
 2. Steam'de **Uyumluluk → Proton 9.0 (Beta)** seç (WSE2 `1.1.5.8` uyumu için).
-3. Başlatıcıyı Steam CLI modunda aç:
-   ```bash
-   make start-steam
-   ```
-   *(Artık **Oyunu Aç** butonuna bastığında launcher argümanları `steam-launch-request.txt` üzerinden Linux Steam CLI'a aktarır ve Steam `steam://rungameid/48700` ile WSE2'yi açar.)*
+3. Artık doğrudan Steam'den **Play** (veya terminalden `make start-steam`) dediğinde Warband Together arayüzü açılır; **Open Game** oyunu aynı Steam oturumu içinde başlatır (*Overlay + oyun süresi + sıfır `Game already running` hatası*).
+   *(Klasik Native/WSE2 doğrudan açmak için Launch Options başına `COOP_DIRECT_WSE2=1` ekleyebilirsin.)*
 
 Bu betik otomatik olarak:
 - `STEAM_COMPAT_CLIENT_INSTALL_PATH` ve `STEAM_COMPAT_DATA_PATH` (`compatdata/48700`) değişkenlerini ayarlar.

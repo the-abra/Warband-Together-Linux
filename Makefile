@@ -6,8 +6,8 @@ help: ## Show available targets
 start: ## Launch Warband-Together via Proton 9.0 / GE
 	./start-coop.sh
 
-start-steam: ## Launch Warband-Together with Steam CLI game launching (--steam)
-	./start-coop.sh --steam
+start-steam: ## Trigger Steam Play (requires Launch Option from `make steam-option`)
+	steam steam://rungameid/48700 >/dev/null 2>&1 &
 
 steam-option: ## Print the Steam Launch Option line for Warband (AppID 48700)
 	@echo "$(CURDIR)/tools/linux/steam-launch-wrapper.sh %command%"

@@ -119,34 +119,11 @@ open_native_browser() {
   done
 }
 
-watch_steam_launch_requests() {
-  local req_file="$1"
-  local args_file="$2"
-  while true; do
-    if [[ -f "$req_file" ]]; then
-      if mv -f "$req_file" "$args_file" 2>/dev/null; then
-        echo "[steam-wrapper] Triggering steam://rungameid/$APP_ID ..."
-        if command -v steam >/dev/null 2>&1; then
-          steam "steam://rungameid/$APP_ID" >/dev/null 2>&1 &
-        elif command -v xdg-open >/dev/null 2>&1; then
-          xdg-open "steam://rungameid/$APP_ID" >/dev/null 2>&1 &
-        fi
-      fi
-    fi
-    sleep 0.4
-  done
-}
-
 DRY_RUN=0
-STEAM_MODE=0
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --dry-run) DRY_RUN=1; shift ;;
-    --steam) STEAM_MODE=1; shift ;;
-    --) shift; break ;;
-    *) break ;;
-  esac
-done
+if [[ "${1:-}" == "--dry-run" ]]; then
+  DRY_RUN=1
+  shift
+fi
 
 STEAM_ROOT="$(find_steam_root)" || { echo "FAIL: Steam root not found" >&2; exit 1; }
 WARBAND_DIR="$(find_warband_dir "$STEAM_ROOT")" || { echo "FAIL: Warband directory not found" >&2; exit 1; }
@@ -184,23 +161,8 @@ export COOP_NO_BROWSER=1
 export COOP_SKIP_FONT_MERGE=1
 export COOP_STORAGE_DIR="$COMPAT_DATA/pfx/drive_c/users/steamuser/Documents/Mount&Blade Warband WSE2/CoopCampaign"
 
-CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/warband-together"
-mkdir -p "$CACHE_DIR"
-STEAM_REQ_FILE="$CACHE_DIR/steam-launch-request.txt"
-STEAM_ARGS_FILE="$CACHE_DIR/steam-launch-args.txt"
-WATCHER_PID=""
-if [[ "$STEAM_MODE" -eq 1 || "${COOP_LAUNCH_VIA_STEAM:-0}" == "1" ]]; then
-  export COOP_LAUNCH_VIA_STEAM=1
-  export COOP_STEAM_REQ_FILE="Z:${STEAM_REQ_FILE//\//\\}"
-  export COOP_STEAM_ARGS_FILE="$STEAM_ARGS_FILE"
-  rm -f "$STEAM_REQ_FILE" "$STEAM_ARGS_FILE"
-  echo "  STEAM_LAUNCH=enabled (steam://rungameid/$APP_ID)"
-  watch_steam_launch_requests "$STEAM_REQ_FILE" "$STEAM_ARGS_FILE" &
-  WATCHER_PID=$!
-fi
-
 open_native_browser "$UI_URL" &
 BROWSER_PID=$!
-trap 'kill "$BROWSER_PID" ${WATCHER_PID:+"$WATCHER_PID"} 2>/dev/null || true' EXIT
+trap 'kill "$BROWSER_PID" 2>/dev/null || true' EXIT
 
 exec "$PROTON_BIN" run "$LAUNCHER_EXE" --no-ui-timeout --no-browser "$@"
