@@ -2772,3 +2772,8 @@ def _coop_faces():
     if len(troop) == 12: troop.append(first)
     elif not troop[12] or int(troop[12]) == int(troop[11]) or troop[3] & tf_randomize_face: troop[12] = first
 _coop_faces()
+
+# Append-only optional Diplomacy 4.litdum Reloaded! troops and staff (never shifts existing IDs).
+from module_coop_litdum_troops import litdum_troops, apply_litdum_upgrades
+troops += litdum_troops
+apply_litdum_upgrades(troops)

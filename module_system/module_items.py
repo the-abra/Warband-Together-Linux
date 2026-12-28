@@ -1278,3 +1278,7 @@ items = [
 #INVASION MODE END
 
 ]
+
+# Append-only optional Diplomacy 4.litdum Reloaded! item pack (never shifts Native/co-op IDs).
+from module_coop_litdum_items import litdum_items
+items += litdum_items
