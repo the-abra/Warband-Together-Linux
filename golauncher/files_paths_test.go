@@ -203,3 +203,31 @@ func TestCampaignReadinessRequiresFreshWorldConfirmation(t *testing.T) {
 		}
 	}
 }
+
+func TestValidWorkshopPathPackAssetsAndTraversal(t *testing.T) {
+	for _, okPath := range []string{
+		"Resource/litdum0.brf",
+		"Resource/apex_meshes_armory_alt.brf",
+		"Textures/valk_armor.dds",
+		"Textures/sar_infantry_armor_normalmap.DDS",
+	} {
+		if !validWorkshopPath(okPath) {
+			t.Fatalf("expected valid pack asset path: %s", okPath)
+		}
+	}
+	for _, badPath := range []string{
+		"Resource/../map.txt",
+		"Resource/sub/foo.brf",
+		"Textures/foo.exe",
+		"Textures/..evil.dds",
+		"Resource/evil.brf.exe",
+		"Other/litdum0.brf",
+	} {
+		if validWorkshopPath(badPath) {
+			t.Fatalf("expected rejected pack asset path: %s", badPath)
+		}
+	}
+	if maxManifestFiles() < 96 {
+		t.Fatalf("maxManifestFiles() = %d, want >= 96", maxManifestFiles())
+	}
+}

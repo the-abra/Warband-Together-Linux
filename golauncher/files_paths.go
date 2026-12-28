@@ -23,7 +23,7 @@ func syncWorkshopModule(srcDir, dstDir string, log func(string)) (int, error) {
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		return 0, err
 	}
-	if fmt.Sprintf("v%d", manifest.Protocol) != versionTag || len(manifest.Files) > 96 {
+	if fmt.Sprintf("v%d", manifest.Protocol) != versionTag || len(manifest.Files) > maxManifestFiles() {
 		return 0, fmt.Errorf("unexpected Workshop manifest")
 	}
 	for _, name := range campaignModuleFiles {
@@ -89,6 +89,9 @@ func setGameLanguage(lang string) (bool, error) {
 }
 
 func validWorkshopPath(name string) bool {
+	if validPackAssetPath(name) {
+		return true
+	}
 	if lang, ok := strings.CutSuffix(strings.TrimPrefix(name, "languages/"), "/"+ownTexts); ok && strings.HasPrefix(name, "languages/") {
 		return slices.Contains(gameLanguages, lang)
 	}

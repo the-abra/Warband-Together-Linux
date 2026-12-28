@@ -34,6 +34,7 @@ type networkConfig struct {
 	BadPassBlockSec       int    `json:"badPassBlockSec"`
 	FragmentSize          int    `json:"fragmentSize"`
 	MaxDatagram           int    `json:"maxDatagram"`
+	MaxManifestFiles      int    `json:"maxManifestFiles"`
 }
 
 type ipcCommandsConfig struct {

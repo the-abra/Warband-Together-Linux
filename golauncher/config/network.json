@@ -23,5 +23,6 @@
   "maxBadPass": 5,
   "badPassBlockSec": 60,
   "fragmentSize": 1200,
-  "maxDatagram": 65535
+  "maxDatagram": 65535,
+  "maxManifestFiles": 2048
 }
